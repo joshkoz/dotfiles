@@ -6,8 +6,15 @@ if ! command -v stow &> /dev/null; then
     exit 1
 fi
 
+# Directories that live in the repo but aren't stow packages (not mirrored into $HOME)
+skip=(kbd scripts)
+
 # Loop through directories
 for dir in */ ; do
+    if [[ " ${skip[*]} " == *" ${dir%/} "* ]]; then
+        echo "Skipping $dir"
+        continue
+    fi
     echo "Stowing $dir"
     stow -v -R -t ~ "${dir}"
 done
