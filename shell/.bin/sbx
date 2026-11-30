@@ -1,0 +1,184 @@
+#!/usr/bin/env bash
+# sbx: run a command (pnpm, npx, dotnet, cargo, uv, terraform, ...) in a bubblewrap sandbox.
+#
+# Inside the sandbox the command sees:
+#   - the current project (git root, or $PWD) read-write, with its .git read-only
+#     (no planting hooks or core.hooksPath for the host's git to run later)
+#   - /usr and /etc read-only
+#   - internet through pasta in its own network namespace: NO access to the host's
+#     loopback (Discord RPC, OpenCode's server, on-demand work tunnel proxies, ...)
+#     -n = no network at all; --host-net = share the host's network incl. localhost
+#   - its OWN persistent home (~/.local/share/sbx/home) for package caches, so nothing
+#     it downloads lands in a cache that unsandboxed tools (Rider, host pnpm) use later
+#   - toolchains read-only: ~/.rustup, ~/.cargo/bin, ~/.dotnet/tools, ~/.gitconfig
+# It does NOT see: the rest of $HOME (~/.ssh, ~/.config/gcloud, ~/.npmrc, NuGet.Config,
+# browser profiles, keyrings), or $XDG_RUNTIME_DIR (Wayland, Hyprland IPC, D-Bus/keyring,
+# 1Password and SSH agents). The environment is cleared; pass variables with -e.
+#
+# Limits: same kernel as the host. Code a package writes INTO the project (node_modules,
+# bin/obj, scripts) still runs unsandboxed if you later build/test it on the host, so run
+# builds and tests through sbx too.
+
+set -euo pipefail
+
+SBX_DIR="${SBX_DIR:-$HOME/.local/share/sbx}"
+SBX_HOME="$SBX_DIR/home"
+
+usage() {
+  cat <<EOF
+Usage: sbx [options] [--] <command> [args...]
+       sbx [options]            # interactive bash inside the sandbox
+
+Options:
+  -n            no network at all (no DNS either)
+  --host-net    share the host's network, INCLUDING its localhost services
+                (default: internet only, via pasta, with no route to the host's loopback)
+  -e NAME       pass environment variable NAME through (repeatable)
+  -b PATH       also bind PATH read-only (repeatable), e.g. -b ~/.nuget/NuGet/NuGet.Config
+  -w PATH       also bind PATH read-write (repeatable)
+  -d DIR        project directory (default: git root of \$PWD, else \$PWD)
+  -v            print the bwrap command before running it
+  --reset       delete the sandbox home ($SBX_HOME) and exit
+  -h            this help
+
+Examples:
+  sbx pnpm install
+  sbx dotnet test
+  sbx -n pnpm build
+  sbx -e GOOGLE_OAUTH_ACCESS_TOKEN terraform plan
+EOF
+}
+
+net=pasta verbose=0 project=""
+pass_env=() ro_extra=() rw_extra=()
+
+while (($#)); do
+  case "$1" in
+    -n) net=none; shift ;;
+    --host-net) net=host; shift ;;
+    -e) pass_env+=("$2"); shift 2 ;;
+    -b) ro_extra+=("$(realpath -e "$2")"); shift 2 ;;
+    -w) rw_extra+=("$(realpath -e "$2")"); shift 2 ;;
+    -d) project="$(realpath -e "$2")"; shift 2 ;;
+    -v) verbose=1; shift ;;
+    --reset)
+      read -rp "Delete $SBX_HOME (all sandbox caches)? [y/N] " a
+      [[ $a == [yY] ]] && rm -rf "$SBX_HOME" && echo "Deleted."
+      exit 0 ;;
+    -h|--help) usage; exit 0 ;;
+    --) shift; break ;;
+    -*) echo "sbx: unknown option $1" >&2; usage >&2; exit 2 ;;
+    *) break ;;
+  esac
+done
+
+if [[ -z $project ]]; then
+  project="$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)"
+fi
+if [[ $project == "$HOME" || $project == / ]]; then
+  echo "sbx: refusing to use $project as the project directory (it would expose everything)" >&2
+  exit 1
+fi
+
+mkdir -p "$SBX_HOME"
+
+# pasta: DNS queries to this address inside the namespace are relayed to the host's resolver
+PASTA_DNS=169.254.1.1
+if [[ $net == pasta ]] && ! command -v pasta >/dev/null; then
+  echo "sbx: pasta not found (pacman -S passt); falling back to --host-net, which exposes localhost" >&2
+  net=host
+fi
+
+args=(
+  --unshare-all --die-with-parent
+  --ro-bind /usr /usr
+  --symlink usr/bin /bin --symlink usr/bin /sbin
+  --symlink usr/lib /lib --symlink usr/lib /lib64
+  --ro-bind /etc /etc
+  --ro-bind /sys /sys
+  --proc /proc
+  --dev /dev
+  --tmpfs /tmp
+  --tmpfs /run
+  # Sandbox home at the real $HOME path, so lockfiles/configs with absolute paths match
+  --bind "$SBX_HOME" "$HOME"
+)
+# DNS: bind resolv.conf FILES only, never /run/systemd/resolve itself. That directory holds
+# systemd-resolved's varlink socket, which answers lookups (a DNS exfiltration channel)
+# even with no network. /etc/resolv.conf is a symlink to stub-resolv.conf.
+case $net in
+  pasta)
+    printf 'nameserver %s\n' "$PASTA_DNS" > "$SBX_DIR/resolv.conf"
+    args+=(--share-net  # the namespace pasta created, not the host's
+           --ro-bind "$SBX_DIR/resolv.conf" /run/systemd/resolve/stub-resolv.conf) ;;
+  host)
+    args+=(--share-net
+           --ro-bind /run/systemd/resolve/stub-resolv.conf /run/systemd/resolve/stub-resolv.conf
+           --ro-bind /run/systemd/resolve/resolv.conf /run/systemd/resolve/resolv.conf) ;;
+  none) ;;  # --unshare-all already gave us an empty network namespace
+esac
+
+# Toolchains, read-only (bound over the sandbox home). Skip any that don't exist.
+for p in "$HOME/.rustup" "$HOME/.cargo/bin" "$HOME/.dotnet/tools" "$HOME/.gitconfig"; do
+  [[ -e $p ]] && args+=(--ro-bind "$p" "$p")
+done
+
+# The project, read-write; its git metadata read-only
+args+=(--bind "$project" "$project")
+if [[ -d $project/.git ]]; then
+  args+=(--ro-bind "$project/.git" "$project/.git")
+fi
+# Worktrees: .git is a file pointing at the main repo's git dir; expose that read-only
+common="$(git -C "$project" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+if [[ -n $common && -d $common && $common != "$project"/* ]]; then
+  args+=(--ro-bind "$common" "$common")
+fi
+
+for p in "${ro_extra[@]}"; do args+=(--ro-bind "$p" "$p"); done
+for p in "${rw_extra[@]}"; do args+=(--bind "$p" "$p"); done
+
+# Clean environment
+args+=(
+  --clearenv
+  --setenv HOME "$HOME" --setenv USER "$USER" --setenv LOGNAME "$USER"
+  --setenv PATH "$HOME/.cargo/bin:$HOME/.dotnet/tools:$HOME/.local/bin:/usr/local/bin:/usr/bin"
+  --setenv TERM "${TERM:-xterm-256color}"
+  --setenv LANG "${LANG:-C.UTF-8}"
+  --setenv SBX 1
+  # dotnet: no telemetry, no build servers outliving the sandbox
+  --setenv DOTNET_CLI_TELEMETRY_OPTOUT 1
+  --setenv DOTNET_NOLOGO 1
+  --setenv DOTNET_SKIP_WORKLOAD_INTEGRITY_CHECK 1
+  --setenv MSBUILDDISABLENODEREUSE 1
+  --setenv DOTNET_CLI_USE_MSBUILD_SERVER 0
+  --setenv UseSharedCompilation false
+)
+[[ -n ${COLORTERM:-} ]] && args+=(--setenv COLORTERM "$COLORTERM")
+[[ -n ${TZ:-} ]] && args+=(--setenv TZ "$TZ")
+here="$(pwd -P)"
+[[ $here == "$project" || $here == "$project"/* ]] || here="$project"
+args+=(--chdir "$here")
+
+(($#)) || set -- bash --norc -i
+
+if ((verbose)); then
+  # printed before the -e values are added, so tokens never hit the terminal
+  [[ $net == pasta ]] && printf 'pasta --config-net --quiet --no-map-gw -t none -u none -T none -U none --dns-forward %s -- ' "$PASTA_DNS"
+  printf 'bwrap'; printf ' %q' "${args[@]}"
+  ((${#pass_env[@]})) && printf ' --setenv %s <value>' "${pass_env[@]}"
+  printf ' %q' "$@"; echo
+fi
+
+for v in "${pass_env[@]}"; do
+  if [[ -v $v ]]; then args+=(--setenv "$v" "${!v}"); else echo "sbx: -e $v: not set, skipping" >&2; fi
+done
+
+if [[ $net == pasta ]]; then
+  # Own network namespace with outbound internet. No port forwarding in either direction
+  # (-t/-u/-T/-U none) and no gateway-to-host-loopback mapping (--no-map-gw).
+  exec pasta --config-net --quiet --no-map-gw \
+    -t none -u none -T none -U none \
+    --dns-forward "$PASTA_DNS" \
+    -- bwrap "${args[@]}" "$@"
+fi
+exec bwrap "${args[@]}" "$@"
