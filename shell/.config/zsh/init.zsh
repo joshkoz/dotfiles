@@ -14,6 +14,26 @@ setopt APPEND_HISTORY
 # Immediately append history to the history file, not just when a shell exits
 setopt INC_APPEND_HISTORY
 
+# Keep secrets out of ~/.histfile
+# - Start a command with a space to keep it out of history entirely
+setopt HIST_IGNORE_SPACE
+# - Commands that look like they carry a secret stay usable in this shell (up-arrow)
+#   but are never written to the file (return 2). References like $TOKEN or op:// are fine.
+_history_skip_secrets() {
+  setopt localoptions nocasematch
+  local secret_var='[a-z0-9_]*(password|passwd|secret|token|api_?key|access_?key|private_?key|client_?secret|rediscli_auth)[a-z0-9_]*=[^[:space:]$]'
+  local known='(gh[pousr]_[a-z0-9]{36}|github_pat_|sk-ant-|sk-proj-|akia[0-9a-z]{16}|atatt|xox[abprs]-|ya29\.)'
+  if [[ $1 =~ $secret_var || $1 =~ $known \
+     || $1 =~ 'authorization:[[:space:]]*(bearer|basic|token)' \
+     || $1 =~ '--password[= ][^[:space:]$]' \
+     || $1 =~ '://[^/[:space:]:@]+:[^/[:space:]@$]+@' ]]; then
+    return 2
+  fi
+  return 0
+}
+autoload -Uz add-zsh-hook
+add-zsh-hook zshaddhistory _history_skip_secrets
+
 # bindkey -v  # Vim mode
 bindkey '^R' history-incremental-search-backward
 bindkey ' ' magic-space
