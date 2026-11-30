@@ -1,0 +1,20 @@
+[Unit]
+Description=OpenSnitch UI (connection prompts + tray)
+Documentation=https://github.com/evilsocket/opensnitch/wiki
+# Wait for Noctalia's tray (Type=notify), same as 1password.service
+After=noctalia.service wayland-session.target
+PartOf=wayland-session.target
+
+[Service]
+Type=simple
+# %t = $XDG_RUNTIME_DIR (/run/user/1000): private to this user, unlike the default /tmp/osui.sock.
+# The root daemon still reaches it; its Server.Address in /etc/opensnitchd/default-config.json must match.
+RuntimeDirectory=opensnitch
+RuntimeDirectoryMode=0700
+ExecStart=/usr/bin/opensnitch-ui --socket unix://%t/opensnitch/osui.sock
+# If the UI dies, the daemon silently falls back to DefaultAction, so bring it back fast
+Restart=on-failure
+RestartSec=2s
+
+[Install]
+WantedBy=wayland-session.target

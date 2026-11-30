@@ -77,6 +77,21 @@ hl.window_rule({
   float = true,
 })
 
+-- OpenSnitch (opensnitch-ui.service): connection prompts must float centred on the current
+-- workspace so they're seen. No workspace rule, so they open wherever you are.
+hl.window_rule({
+  name = "OpenSnitch",
+  match = { class = "^(opensnitch_ui)$" },
+  float = true,
+  center = true,
+})
+
+hl.window_rule({
+  name = "OpenSnitch stats window",
+  match = { class = "^(opensnitch_ui)$", title = "^(OpenSnitch Network Statistics.*)$" },
+  size = "monitor_w*0.6 monitor_h*0.75",
+})
+
 -----------------------
 -- SPECIAL FIXES ---
 -----------------------
