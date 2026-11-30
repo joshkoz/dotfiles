@@ -17,7 +17,15 @@ hl.monitor({ output = "DP-2", mode = "highres", position = "auto-right", scale =
 -----------------
 
 hl.on("hyprland.start", function()
-  hl.exec_cmd("dbus-update-activation-environment --systemd --all")
+  -- explicit list rather than --all, so nothing else in the login env leaks into D-Bus/systemd-activated services
+  hl.exec_cmd(
+    "dbus-update-activation-environment --systemd"
+      .. " WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_BACKEND HYPRLAND_INSTANCE_SIGNATURE"
+      .. " XCURSOR_SIZE XCURSOR_THEME HYPRCURSOR_SIZE HYPRCURSOR_THEME"
+      .. " LIBVA_DRIVER_NAME GBM_BACKEND __GLX_VENDOR_LIBRARY_NAME"
+      .. " TERMINAL MOZ_ENABLE_WAYLAND GDK_SCALE ELECTRON_OZONE_PLATFORM_HINT _JAVA_AWT_WM_NONREPARENTING"
+      .. " QT_AUTO_SCREEN_SCALE_FACTOR QT_ENABLE_HIGHDPI_SCALING QT_QPA_PLATFORM QT_QPA_PLATFORMTHEME"
+  )
   hl.exec_cmd("hyprctl setcursor Adwaita 18")
   hl.exec_cmd('tmux setenv -g HYPRLAND_INSTANCE_SIGNATURE "$HYPRLAND_INSTANCE_SIGNATURE"')
   hl.exec_cmd("gsettings set org.gnome.desktop.interface cursor-theme 'Adwaita'")
@@ -53,6 +61,39 @@ hl.env("QT_AUTO_SCREEN_SCALE_FACTOR", "0")
 hl.env("QT_ENABLE_HIGHDPI_SCALING", "0")
 hl.env("QT_QPA_PLATFORM", "wayland;xcb")
 hl.env("QT_QPA_PLATFORMTHEME", "qt6ct")
+
+-------------------
+-- PERMISSIONS ---
+-------------------
+-- https://wiki.hypr.land/configuring/core/advanced-configuration/permissions/
+-- Not reloaded on-the-fly: changes here need a Hyprland restart.
+-- Anything not listed falls back to the default: screencopy/cursorpos/input-capture/plugin = ask,
+-- keyboard = allow.
+
+hl.config({
+  ecosystem = {
+    enforce_permissions = true,
+  },
+})
+
+-- Screen capture: portal (screen sharing, still prompts per-share), Noctalia (screenshot-region), colour picker
+hl.permission({ binary = "/usr/(lib|libexec|lib64)/xdg-desktop-portal-hyprland", type = "screencopy", mode = "allow" })
+hl.permission({ binary = "/usr/bin/noctalia", type = "screencopy", mode = "allow" })
+hl.permission({ binary = "/usr/bin/hyprpicker", type = "screencopy", mode = "allow" })
+
+-- No plugins in use: block `hyprctl plugin load /tmp/evil.so` outright
+hl.permission({ binary = ".*", type = "plugin", mode = "deny" })
+
+-- Keyboards: "binary" is a regex on the device name (`hyprctl devices`). Known devices are allowed;
+-- anything else (rubber ducky, rogue virtual keyboard e.g. wtype) can't type until approved via popup.
+-- Catch-all is "ask" not "deny" so a renamed device (e.g. after a firmware update) can't lock you out.
+-- YubiKey is in U2F+CCID mode (no OTP), so it never registers as a keyboard.
+hl.permission({ binary = "^dpb-ferris-sweep.*$", type = "keyboard", mode = "allow" })
+hl.permission({ binary = "^logitech-mx-vertical$", type = "keyboard", mode = "allow" })
+hl.permission({ binary = "^cooler-master-technology-inc\\.-mh752.*$", type = "keyboard", mode = "allow" }) -- headset media keys
+hl.permission({ binary = "^(video-bus|power-button(-1)?)$", type = "keyboard", mode = "allow" })
+hl.permission({ binary = "^hl-virtual-keyboard-noctalia$", type = "keyboard", mode = "allow" })
+hl.permission({ binary = ".*", type = "keyboard", mode = "ask" }) -- must stay last
 
 -----------------------
 -- LOOK AND FEEL ---
@@ -132,7 +173,7 @@ hl.config({
     force_default_wallpaper = 0,
     disable_hyprland_logo = true,
     on_focus_under_fullscreen = 2,
-    focus_on_activate = true,
+    focus_on_activate = false, -- apps can't steal focus (and keystrokes) by requesting activation
     mouse_move_enables_dpms = true,
     key_press_enables_dpms = true,
   },
