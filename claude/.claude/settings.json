@@ -74,12 +74,12 @@
     }
   },
   "spinnerTipsEnabled": false,
-  "tui": "fullscreen",
-  "editorMode": "vim",
+  "maxProseWidth": 100,
   "modelSettings": {
     "claude-opus-5-5": {
       "effortLevel": "high"
     }
   },
-  "maxProseWidth": 100
+  "tui": "fullscreen",
+  "editorMode": "vim"
 }

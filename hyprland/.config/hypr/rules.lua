@@ -8,7 +8,7 @@ hl.window_rule({
 
 hl.window_rule({
   name = "Discord",
-  match = { class = "^(discord)$" },
+  match = { class = "^(discord|com\\.discordapp\\.Discord)$" }, -- native | Flatpak
   workspace = "1",
   tag = "+comm",
 })
