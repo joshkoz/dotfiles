@@ -1,0 +1,30 @@
+# One-time Incus server setup: `sudo incus admin init --preseed < preseed.yaml`
+# - incusbr0: NAT bridge, IPv4 only. The host firewall (/etc/nftables.conf, table inet hostfw)
+#   lets VMs reach the internet but not the LAN, the tailnet or the host's own services.
+# - default pool: btrfs on the root filesystem (LUKS). Instances are nested subvolumes, so
+#   snapper's root snapshots don't include them.
+# - No network listener: Incus is only reachable through its local sockets.
+config: {}
+networks:
+  - name: incusbr0
+    type: bridge
+    config:
+      ipv4.address: 10.77.0.1/24
+      ipv4.nat: "true"
+      ipv6.address: none
+storage_pools:
+  - name: default
+    driver: btrfs
+    config:
+      source: /var/lib/incus/storage-pools/default
+profiles:
+  - name: default
+    devices:
+      eth0:
+        name: eth0
+        network: incusbr0
+        type: nic
+      root:
+        path: /
+        pool: default
+        type: disk

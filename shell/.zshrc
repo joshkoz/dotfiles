@@ -9,6 +9,6 @@ case ":$PATH:" in
 esac
 # pnpm end
 
-# Google Cloud CLI
-source "$HOME/google-cloud-sdk/path.zsh.inc"
-source "$HOME/google-cloud-sdk/completion.zsh.inc"
+# Google Cloud CLI (host only; the dev VM has no gcloud)
+[[ -r "$HOME/google-cloud-sdk/path.zsh.inc" ]] && source "$HOME/google-cloud-sdk/path.zsh.inc"
+[[ -r "$HOME/google-cloud-sdk/completion.zsh.inc" ]] && source "$HOME/google-cloud-sdk/completion.zsh.inc"

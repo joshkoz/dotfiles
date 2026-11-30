@@ -7,7 +7,7 @@ if ! command -v stow &> /dev/null; then
 fi
 
 # Directories that live in the repo but aren't stow packages (not mirrored into $HOME)
-skip=(kbd scripts)
+skip=(kbd scripts incus)
 
 # Loop through directories
 for dir in */ ; do

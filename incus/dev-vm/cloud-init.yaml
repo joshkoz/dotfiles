@@ -1,0 +1,17 @@
+#cloud-config
+# First boot of the dev VM: my user (uid 1000, same as the host so the read-only dotfiles mount
+# has the right owner), SSH key login only. Everything else is in provision.sh.
+# @SSH_PUBKEY@ is filled in by create.sh from git/.gitconfig (the 1Password "Josh's RSA Key").
+users:
+  - name: joshua
+    uid: "1000"
+    shell: /bin/bash
+    # No sudo: nothing in the VM can become root. Admin from the host: `incus exec dev -- ...`
+    # (needs the host's incus group), e.g. `incus exec dev -- pacman -Syu`.
+    lock_passwd: true
+    ssh_authorized_keys:
+      - "@SSH_PUBKEY@"
+disable_root: true
+ssh_pwauth: false
+timezone: Australia/Melbourne
+# sshd is installed and started by provision.sh (the Arch cloud image ships without openssh)
