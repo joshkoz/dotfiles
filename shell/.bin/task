@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # A task is a piece of work: ~/tasks/<name>/ with a worktree per repo, a tmux session and Claude.
 #
-#   task new [name]   pick a ticket (enter) or use the typed text as the name (alt-enter);
-#                     with a name (`task new fix/chart totals`) the picker is skipped
+#   task new [name]   asks for a name (then lets you edit folder and branch); with a name
+#                     (`task new fix/chart totals`, `task new AD-4512 chart totals`) it doesn't ask.
+#                     A name starting with a ticket key gives Claude a prompt to read that ticket
 #   task add [repo]   add another repo from the work root to the current task, on the task's branch
 #   task done [name]  remove a task's worktrees and tmux session, keeping the branches
 #   task ls           list tasks with their branches, git state and agent state
@@ -10,7 +11,7 @@
 # Settings live in ~/.config/task/config (a bash file, kept out of dotfiles):
 #   TASK_REPOS=(repo-a repo-b)              repos every new task gets, from TASK_WORK_ROOT
 #   TASK_COPY_FILES=("repo-b:.env*.local")  untracked files copied from the main checkout
-#   TASK_WORK_ROOT=~/work  TASK_ROOT=~/tasks  TASK_BASE=main  TASK_JQL="..."
+#   TASK_WORK_ROOT=~/work  TASK_ROOT=~/tasks  TASK_BASE=main
 set -euo pipefail
 
 config=${XDG_CONFIG_HOME:-$HOME/.config}/task/config
@@ -22,11 +23,9 @@ TASK_COPY_FILES=()
 work=${TASK_WORK_ROOT:-$HOME/work}
 tasks=${TASK_ROOT:-$HOME/tasks}
 base=${TASK_BASE:-main}
-jql=${TASK_JQL:-"assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC"}
-cache=${XDG_CACHE_HOME:-$HOME/.cache}/task/tickets.tsv
 
 usage() {
-    sed -n '2,13s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"
+    sed -n '2,14s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"
 }
 
 die() {
@@ -99,26 +98,6 @@ slugify() {
     tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//' | cut -d- -f1-"${1:-6}"
 }
 
-# Tickets as key<TAB>type<TAB>status<TAB>summary. statusCategory rather than resolution,
-# because some boards move tickets to Done without setting a resolution.
-tickets() {
-    command -v acli >/dev/null || return 1
-    acli jira workitem search --jql "$jql" --limit 50 --json 2>/dev/null |
-        jq -r '.[] | [.key, .fields.issuetype.name, .fields.status.name, .fields.summary] | @tsv'
-}
-
-refresh_cache() {
-    local tmp
-    mkdir -p "$(dirname "$cache")"
-    tmp=$(mktemp "$cache.XXXXXX")
-    if tickets >"$tmp"; then
-        mv "$tmp" "$cache"
-    else
-        rm -f "$tmp"
-    fi
-    touch "$cache.done"
-}
-
 # Claude trusts a folder without asking only when it has no permission rules of its own.
 # Task folders share the work root's settings.local.json, so each one is trusted up front.
 trust_folder() {
@@ -137,49 +116,31 @@ trust_folder() {
 }
 
 cmd_new() {
-    local picked="" query="" key_pressed="" ticket="" prompt="" key type summary name prefix branch dir repo wait_for_refresh
+    local query="" prompt="" key name prefix branch dir repo
 
     ((${#TASK_REPOS[@]} > 0)) || die "No repos configured. Set TASK_REPOS=(...) in $config"
 
     if [[ $# -gt 0 ]]; then
-        # `task new some task name` skips the picker and uses the words as the name.
         query="$*"
     else
-        # Show the cached tickets straight away and swap in the fresh list when the refresh lands.
-        # The refresh runs detached so the cache still updates if you pick before it finishes.
-        mkdir -p "$(dirname "$cache")"
-        rm -f "$cache.done"
-        setsid -f "${BASH_SOURCE[0]}" refresh-cache >/dev/null 2>&1
-        wait_for_refresh="for _ in \$(seq 150); do [ -e $(printf '%q' "$cache.done") ] && break; sleep 0.2; done; cat $(printf '%q' "$cache") 2>/dev/null || true"
-
-        picked=$({ cat "$cache" 2>/dev/null || true; } | fzf --print-query --expect=alt-enter --delimiter '\t' \
-            --bind "load:reload-sync($wait_for_refresh)+unbind(load)" \
-            --prompt 'ticket or name> ' --header 'enter: ticket   alt-enter: use typed text as the name') || true
-
-        query=$(sed -n 1p <<<"$picked")
-        key_pressed=$(sed -n 2p <<<"$picked")
-        ticket=$(sed -n 3p <<<"$picked")
+        read -e -r -p "task (a name, or a ticket key and a few words): " query
     fi
+    [[ -n $query ]] || exit 0
 
-    if [[ -n $ticket && $key_pressed != alt-enter ]]; then
-        IFS=$'\t' read -r key type _ summary <<<"$ticket"
-        [[ $key =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] || die "Unexpected ticket key: '$key'"
-        name="$key-$(slugify 5 <<<"$summary")"
-        prefix=feat
-        [[ $type == Bug ]] && prefix=fix
-        branch="$prefix/$name"
-        prompt="Let's work on $key. Read the ticket and its comments, look at the relevant code in ${TASK_REPOS[*]}, then tell me your plan before changing anything."
-    elif [[ -n $query ]]; then
-        if [[ $query =~ ^(feat|fix|chore|refactor|hotfix)/(.*)$ ]]; then
-            prefix=${BASH_REMATCH[1]}
-            name=$(slugify 99 <<<"${BASH_REMATCH[2]}")
-        else
-            prefix=feat
-            name=$(slugify 99 <<<"$query")
-        fi
-        branch="$prefix/$name"
+    if [[ $query =~ ^(feat|fix|chore|refactor|hotfix)/(.*)$ ]]; then
+        prefix=${BASH_REMATCH[1]}
+        query=${BASH_REMATCH[2]}
     else
-        exit 0
+        prefix=feat
+    fi
+    name=$(slugify 99 <<<"$query")
+    branch="$prefix/$name"
+
+    # A name that starts with a ticket key (AD-4512 ...) gets Claude a starting prompt to read it
+    # (through the Atlassian MCP).
+    if [[ ${query^^} =~ ^([A-Z][A-Z0-9]+-[0-9]+)([^A-Z0-9]|$) ]]; then
+        key=${BASH_REMATCH[1]}
+        prompt="Let's work on $key. Read the ticket and its comments, look at the relevant code in ${TASK_REPOS[*]}, then tell me your plan before changing anything."
     fi
 
     # Names given on the command line are used as-is; picked or typed ones can be edited first.
@@ -409,6 +370,5 @@ case ${1:-} in
     add) shift; cmd_add "$@" ;;
     done) shift; cmd_done "$@" ;;
     ls) cmd_ls ;;
-    refresh-cache) refresh_cache ;;
     *) usage; exit 2 ;;
 esac
