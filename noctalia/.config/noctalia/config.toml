@@ -25,6 +25,7 @@ mode = "dark"
 [shell]
 launch_apps_as_systemd_services = true   # apps launched from Noctalia survive a Noctalia restart
 clipboard_enabled = true                 # clipboard history panel on SUPER+V (replaces cliphist)
+clipboard_history_max_entries = 20       # keep history short; it's also cleared on lock, at start and every 30 min (clipboard-clear.timer)
 polkit_agent = true                      # admin password prompts (replaces hyprpolkitagent)
 time_format = "{:%-I:%M %p}"             # 12-hour time across the shell UI (lock screen etc.)
 
@@ -56,13 +57,18 @@ time_format = "{:%-I:%M %p}"             # 12-hour time across the shell UI (loc
     action = "shutdown"
     variant = "destructive"
 
-    # Keep the login screen (noctalia-greeter) in step with wallpaper/palette/font/monitor
-    # changes. Passwordless needs: sudo noctalia-greeter passwordless-sync enable "$USER"
+    # Login screen (noctalia-greeter): no automatic sync. Sync runs a root helper, and passwordless
+    # sync let any of my processes trigger it without auth. The greeter wallpaper is pinned in
+    # /var/lib/noctalia-greeter/greeter.toml (ocean-wide-1). To push palette/font/monitor changes,
+    # run `noctalia msg greeter-sync` and approve with YubiKey + PIN.
     [shell.greeter_sync]
-    auto_sync = true
+    auto_sync = false
 
     [shell.animation]
     speed = 3.0                          # multiplier: 1.0 = default, higher = snappier panels/launcher
+
+    [shell.launcher]
+    fetch_exchange_rates = false         # no currency lookups to third-party servers from the calculator
 
 # Wallpapers: one 7680x2160 image spans both 4K monitors (DP-1 left, DP-2 right).
 # Pick with SUPER+SHIFT+W, the bar's wallpaper button, or "/wall" in the launcher.
@@ -74,11 +80,10 @@ directory = "/home/joshua/Pictures/wallpapers"
     [wallpaper.default]
     path = "/home/joshua/Pictures/wallpapers/forest-wide.jpg"
 
-# hyprlock can't span, so this keeps ~/.current-wallpaper-{left,right} as the two halves
 [hooks]
-started = [ "~/.config/noctalia/hooks/lock-wallpaper.sh", "~/.config/noctalia/hooks/hypr-rounding.sh" ]
-wallpaper_changed = "~/.config/noctalia/hooks/lock-wallpaper.sh"
-session_locked = "pidof 1password >/dev/null && 1password --lock || true"
+started = [ "~/.config/noctalia/hooks/hypr-rounding.sh", "noctalia msg clipboard-clear" ]
+# Lock 1Password and wipe clipboard history (copied passwords shouldn't outlive the session)
+session_locked = [ "pidof 1password >/dev/null && 1password --lock || true", "noctalia msg clipboard-clear" ]
 
 # ---------------------------------------------------------------------------
 # Bar: laid out like the old waybar. Full width along the bottom, flat edges,
@@ -104,6 +109,7 @@ order = [ "default" ]
     start = [ "workspaces" ]
     center = [ "media" ]
     end = [
+        "privacy",               # mic / camera / screen-capture indicator (only shows while in use)
         "tray",
         "notifications",
         "network",
@@ -121,6 +127,9 @@ order = [ "default" ]
 transition = [ "fade" ]          # lock/unlock animation; [] = instant
 transition_duration = 600        # milliseconds (default 1500)
 blur_intensity = 0.8             # wallpaper blur behind the lock UI (default 0.5)
+fingerprint = false              # no fingerprint reader; unlock is password or YubiKey + PIN (PAM service `login`)
+# Login box: no media info/controls or reboot/shutdown buttons while locked. These per-monitor
+# settings live in ~/.local/state/noctalia/settings.toml (set with `noctalia msg config-set`).
 
 [idle.behavior.lock]
 action = "lock"
@@ -135,6 +144,9 @@ enabled = false
 
 [widget.media]
 hide_when_no_media = true        # nothing at all when no player is running
+
+[widget.privacy]
+hide_inactive = true             # appears only while the mic, camera or screen is being captured
 
 [widget.network]
 show_label = false               # icon only; hover for the network name
@@ -169,3 +181,22 @@ position = "bottom_center"
 # ---------------------------------------------------------------------------
 [notification]
 position = "top_right"
+history_retention_hours = 24     # default 0 keeps history forever (Slack/email previews, sign-in codes)
+keep_dismissed_in_history = false
+
+# ---------------------------------------------------------------------------
+# Plugins: none installed. Plugins are trusted code (like a script I run), so don't
+# pull or auto-update anything from the official/community git sources.
+# ---------------------------------------------------------------------------
+[plugins]
+auto_update = "none"
+
+    [[plugins.source]]
+    name = "official"
+    kind = "git"
+    enabled = false
+
+    [[plugins.source]]
+    name = "community"
+    kind = "git"
+    enabled = false
