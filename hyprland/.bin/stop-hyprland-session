@@ -9,7 +9,9 @@ LOCK_FILE="$XDG_RUNTIME_DIR/hypr/exit.lock"
 stop_session() {
     # UWSM-managed session (NixOS greeter: "Hyprland (uwsm-managed)"): UWSM stops the session units and
     # the compositor itself.
-    if command -v uwsm >/dev/null && uwsm check is-active >/dev/null 2>&1; then
+    # (`uwsm check is-active` also succeeds in a plain session, so look for UWSM's compositor unit.)
+    if command -v uwsm >/dev/null &&
+        systemctl --user list-units --state=active --no-legend 'wayland-wm@*.service' | grep -q .; then
         exec uwsm stop
     fi
 
