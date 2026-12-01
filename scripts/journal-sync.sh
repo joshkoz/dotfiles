@@ -16,7 +16,7 @@ rsync_opts=(
 )
 
 run_rsync() {
-  if ! /usr/bin/mountpoint -q "/mnt/NAS"; then
+  if ! mountpoint -q "/mnt/NAS"; then
     echo "NAS not mounted, skipping sync" >&2
     return 0
   fi
