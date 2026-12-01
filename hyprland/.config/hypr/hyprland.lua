@@ -177,7 +177,7 @@ hl.config({
     force_default_wallpaper = 0,
     disable_hyprland_logo = true,
     on_focus_under_fullscreen = 2,
-    focus_on_activate = false, -- apps can't steal focus (and keystrokes) by requesting activation
+    focus_on_activate = true,
     mouse_move_enables_dpms = true,
     key_press_enables_dpms = true,
   },
