@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # List of device descriptions to exclude
 declare -a exclude_list=(
     "fifine Microphone"

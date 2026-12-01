@@ -1,8 +1,9 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
 # Configuration
 STEP="0.05"  # wpctl uses floating point (0.05 = 5%)
 SOUND_FILE="/usr/share/sounds/freedesktop/stereo/audio-volume-change.oga"
+[[ -r $SOUND_FILE ]] || SOUND_FILE="/run/current-system/sw/share/sounds/freedesktop/stereo/audio-volume-change.oga" # NixOS
 
 case $1 in
     up)

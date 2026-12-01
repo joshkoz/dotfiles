@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Hyprland Systemd Wrapper
 
 set -euo pipefail

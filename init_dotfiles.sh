@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
 # Check if stow is installed
 if ! command -v stow &> /dev/null; then

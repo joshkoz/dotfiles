@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # End the Hyprland session cleanly: stop the session's services first, then Hyprland.
 #   stop-hyprland-session          press twice within 10s to confirm
 #   stop-hyprland-session --force  no confirmation (noctalia's Log out button)
@@ -7,6 +7,12 @@
 LOCK_FILE="$XDG_RUNTIME_DIR/hypr/exit.lock"
 
 stop_session() {
+    # UWSM-managed session (NixOS greeter: "Hyprland (uwsm-managed)"): UWSM stops the session units and
+    # the compositor itself.
+    if command -v uwsm >/dev/null && uwsm check is-active >/dev/null 2>&1; then
+        exec uwsm stop
+    fi
+
     # Clear the session's variables first: if this script was started from a Hyprland
     # keybind it lives in hyprland.service and is killed when that unit stops.
     systemctl --user unset-environment WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_ID
