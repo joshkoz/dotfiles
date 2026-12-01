@@ -3,7 +3,14 @@ eval "$(zoxide init zsh)"
 
 set -o emacs
 
-export HISTFILE=~/.histfile
+# History lives in a directory (~/.local/state/zsh), not a bare file in $HOME: on NixOS that directory is
+# kept across home wipes, and zsh saves by writing a copy and renaming it, which a single bind-mounted file breaks.
+export HISTFILE="${XDG_STATE_HOME:-$HOME/.local/state}/zsh/history"
+[[ -d ${HISTFILE:h} ]] || mkdir -p -m 700 "${HISTFILE:h}"
+# One-time move from the old location (keeps a link so shells started before the move keep appending)
+if [[ -f ~/.histfile && ! -L ~/.histfile && ! -e $HISTFILE ]]; then
+	mv ~/.histfile "$HISTFILE" && ln -s "$HISTFILE" ~/.histfile
+fi
 export HISTSIZE=100000
 export SAVEHIST=100000
 export KEYTIMEOUT=1
