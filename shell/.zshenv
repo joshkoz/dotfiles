@@ -12,14 +12,27 @@ export DOCKER_HOST=unix:///run/user/$(id -u)/podman/podman.sock
 export CLOUDSDK_PYTHON_SITEPACKAGES=1
 
 
-# git and ssh use whichever agent ~/.ssh/agent.sock points at. A shell started by an SSH login
-# with a forwarded agent takes the link over, so the connecting machine's 1Password signs and
-# pushes. Once that agent is gone, the link falls back to the local 1Password agent.
+# git and ssh use whichever agent ~/.ssh/agent.sock points at. An SSH login with a terminal and a
+# forwarded agent takes the link over, so the connecting machine's 1Password signs and pushes.
+# One-off commands (ssh host cmd, scp, rsync) get no terminal, so they leave the link alone and
+# can't strand it when they disconnect. Once the agent behind the link is gone, the link moves to
+# the newest forwarded agent that still answers, then to the local 1Password agent.
 if [[ $OSTYPE == linux* ]]; then
-	if [[ -n $SSH_CONNECTION && -S $SSH_AUTH_SOCK && $SSH_AUTH_SOCK != $HOME/.ssh/agent.sock ]]; then
-		ln -sfn "$SSH_AUTH_SOCK" "$HOME/.ssh/agent.sock"
-	elif [[ ! -S $HOME/.ssh/agent.sock ]]; then
-		ln -sfn "$HOME/.1password/agent.sock" "$HOME/.ssh/agent.sock"
-	fi
+	() {
+		local link=$HOME/.ssh/agent.sock sock
+		if [[ -n $SSH_TTY && -S $SSH_AUTH_SOCK && $SSH_AUTH_SOCK != $link ]]; then
+			ln -sfn "$SSH_AUTH_SOCK" "$link"
+		elif [[ ! -S $link ]]; then
+			# ssh-add exits 2 when nothing is listening on the socket.
+			for sock in $HOME/.ssh/agent/s.*(N=om); do
+				SSH_AUTH_SOCK=$sock ssh-add -l &>/dev/null
+				if (( $? != 2 )); then
+					ln -sfn "$sock" "$link"
+					return
+				fi
+			done
+			ln -sfn "$HOME/.1password/agent.sock" "$link"
+		fi
+	}
 	export SSH_AUTH_SOCK=$HOME/.ssh/agent.sock
 fi
