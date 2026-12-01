@@ -50,13 +50,15 @@ compinit
 
 source $HOME/.config/zsh/aliases.zsh
 
-# Requires installing zsh-syntax-highlighting and zsh-autosuggestions
-source /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
-source /usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh
+# zsh-syntax-highlighting and zsh-autosuggestions: Arch packages install here; on NixOS /etc/zshrc loads them.
+for plugin in zsh-syntax-highlighting zsh-autosuggestions; do
+	[[ -r /usr/share/zsh/plugins/$plugin/$plugin.zsh ]] && source /usr/share/zsh/plugins/$plugin/$plugin.zsh
+done
+unset plugin
 
 source <(fzf --zsh)
 
-eval "$(cd $(mktemp -d) && /usr/share/dotnet/dotnet completions script zsh)"
+[[ -x /usr/share/dotnet/dotnet ]] && eval "$(cd $(mktemp -d) && /usr/share/dotnet/dotnet completions script zsh)"
 
 backward-kill-dir () {
     local WORDCHARS=${WORDCHARS/\/}

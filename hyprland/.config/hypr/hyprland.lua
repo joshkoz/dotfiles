@@ -76,10 +76,14 @@ hl.config({
   },
 })
 
--- Screen capture: portal (screen sharing, still prompts per-share), Noctalia (screenshot-region), colour picker
-hl.permission({ binary = "/usr/(lib|libexec|lib64)/xdg-desktop-portal-hyprland", type = "screencopy", mode = "allow" })
-hl.permission({ binary = "/usr/bin/noctalia", type = "screencopy", mode = "allow" })
-hl.permission({ binary = "/usr/bin/hyprpicker", type = "screencopy", mode = "allow" })
+-- Screen capture: portal (screen sharing, still prompts per-share), Noctalia (screenshot-region), colour picker.
+-- On NixOS the binaries live under /nix/store/<hash>-…, so the system config generates exact-path rules in
+-- /etc/hypr/permissions.lua; elsewhere use the /usr paths.
+if not pcall(dofile, "/etc/hypr/permissions.lua") then
+  hl.permission({ binary = "/usr/(lib|libexec|lib64)/xdg-desktop-portal-hyprland", type = "screencopy", mode = "allow" })
+  hl.permission({ binary = "/usr/bin/noctalia", type = "screencopy", mode = "allow" })
+  hl.permission({ binary = "/usr/bin/hyprpicker", type = "screencopy", mode = "allow" })
+end
 
 -- No plugins in use: block `hyprctl plugin load /tmp/evil.so` outright
 hl.permission({ binary = ".*", type = "plugin", mode = "deny" })
