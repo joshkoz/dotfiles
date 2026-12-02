@@ -11,6 +11,7 @@ adjust-cell-width = 0%
 window-padding-x = 10,0 
 window-padding-y = 10,0
 window-padding-color = extend
+window-inherit-working-directory = false
 
 # Keybinds
 keybind = ctrl+shift+r=reload_config
