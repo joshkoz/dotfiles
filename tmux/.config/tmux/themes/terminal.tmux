@@ -1,6 +1,6 @@
 # --> Terminal: uses only the terminal's own 16 palette colours (plus its default foreground and background),
 # so tmux follows whatever palette the terminal has: Noctalia sets Ghostty's (`theme = noctalia`).
-# Same layout as kanagawa.tmux. Pairings are chosen to stay readable on light palettes too: coloured text
+# Pairings are chosen to stay readable on light palettes too: coloured text
 # on the terminal background, and palette 0 ("black") on blue for the current window.
 
 # status
