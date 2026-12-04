@@ -27,11 +27,8 @@ candidates() {
     {
         echo "$work"
         find -L "$tasks" -mindepth 1 -maxdepth 1 -type d 2>/dev/null
-        find -L ~/projects ~/vaults ~/experiments -mindepth 1 -maxdepth 1 -type d 2>/dev/null
-        for dir in "$work"/*/; do
-            [[ -e $dir/.git ]] && echo "${dir%/}"
-        done
-        find -L "$work"/*-worktrees -mindepth 1 -maxdepth 1 -type d 2>/dev/null
+        find -L ~/projects ~/vaults ~/experiments ~/code -mindepth 1 -maxdepth 1 -type d -not -name '*-worktrees' 2>/dev/null
+        find -L ~/code/*-worktrees -mindepth 1 -maxdepth 1 -type d 2>/dev/null
     } | while read -r dir; do
         printf '%s\t%s\n' "$(session_name "$dir")" "$dir"
     done
