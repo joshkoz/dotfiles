@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Hands a piece of work to a new Claude agent on another herdr machine: a workspace there with
+# one agent pane, started in a folder and told to read a brief file. The brief must live on a
+# path both machines see (the work root is mounted at the same path on each).
+#
+#   agent-handover <name> <brief-file> [--machine <label>] [--cwd <dir>]
+#
+# <name> labels the workspace and names the agent: [a-z][a-z0-9_-], at most 32 characters.
+# Defaults: --machine dev, --cwd $HOME/work (the same absolute path on both machines; herdr
+# doesn't expand ~ in a remote workspace's folder).
+set -euo pipefail
+
+die() {
+    echo "$*" >&2
+    exit 1
+}
+
+machine=dev
+cwd=$HOME/work
+shared=${HANDOVER_SHARED_ROOT:-$HOME/work}
+
+[[ $# -ge 2 ]] || die "usage: agent-handover <name> <brief-file> [--machine <label>] [--cwd <dir>]"
+name=$1
+brief=$2
+shift 2
+while (($#)); do
+    case $1 in
+        --machine) machine=${2:?--machine needs a label}; shift 2 ;;
+        --cwd) cwd=${2:?--cwd needs a folder}; shift 2 ;;
+        *) die "Unknown option: $1" ;;
+    esac
+done
+
+[[ $name =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || die "Not a valid name: '$name' (lowercase letter, then [a-z0-9_-], at most 32)"
+[[ -f $brief ]] || die "No brief at $brief"
+brief=$(realpath "$brief")
+[[ $brief == "$shared"/* ]] || die "Put the brief under $shared so $machine can read it"
+
+h() {
+    herdr --machine "$machine" "$@"
+}
+
+if h workspace list | jq -e --arg name "$name" '.result.workspaces[] | select(.label == $name)' >/dev/null; then
+    die "A workspace called '$name' already exists on $machine; pick another name or carry on there"
+fi
+
+created=$(h workspace create --cwd "$cwd" --label "$name" --no-focus)
+pane=$(jq -r '.result.root_pane.pane_id' <<<"$created")
+
+if ! h agent start "$name" --kind claude --pane "$pane" --timeout 60000 -- -n "$name" >/dev/null; then
+    die "Claude didn't come up ready in '$name' on $machine (pane $pane). Open that workspace, deal with whatever it shows, then ask it to read $brief."
+fi
+
+h agent prompt "$name" "Joshua's agent on another machine handed this work to you. Read $brief and carry on from there. Ask Joshua if anything in it is unclear." >/dev/null
+
+echo "Handed over to '$name' on $machine (pane $pane). It's reading $brief."
