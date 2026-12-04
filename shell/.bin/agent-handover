@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Hands a piece of work to a new Claude agent on another herdr machine: a workspace there with
-# one agent pane, started in a folder and told to read a brief file. The brief must live on a
-# path both machines see (the work root is mounted at the same path on each).
+# Hands a piece of work to a new Claude agent in its own herdr workspace, on this machine or a
+# saved herdr machine: one agent pane, started in a folder and told to read a brief file. The
+# brief must live on a path both machines see (the work root is mounted at the same path on each).
 #
 #   agent-handover <name> <brief-file> [--machine <label>] [--cwd <dir>]
 #
 # <name> labels the workspace and names the agent: [a-z][a-z0-9_-], at most 32 characters.
-# Defaults: --machine dev, --cwd $HOME/work (the same absolute path on both machines; herdr
+# --machine local means this machine's own herdr. Defaults: --machine dev, --cwd $HOME/work (the same absolute path on both machines; herdr
 # doesn't expand ~ in a remote workspace's folder).
 set -euo pipefail
 
@@ -37,7 +37,11 @@ brief=$(realpath "$brief")
 [[ $brief == "$shared"/* ]] || die "Put the brief under $shared so $machine can read it"
 
 h() {
-    herdr --machine "$machine" "$@"
+    if [[ $machine == local ]]; then
+        herdr "$@"
+    else
+        herdr --machine "$machine" "$@"
+    fi
 }
 
 if h workspace list | jq -e --arg name "$name" '.result.workspaces[] | select(.label == $name)' >/dev/null; then
@@ -51,6 +55,6 @@ if ! h agent start "$name" --kind claude --pane "$pane" --timeout 60000 -- -n "$
     die "Claude didn't come up ready in '$name' on $machine (pane $pane). Open that workspace, deal with whatever it shows, then ask it to read $brief."
 fi
 
-h agent prompt "$name" "Joshua's agent on another machine handed this work to you. Read $brief and carry on from there. Ask Joshua if anything in it is unclear." >/dev/null
+h agent prompt "$name" "Another of Joshua's agents handed this work to you. Read $brief and carry on from there. Ask Joshua if anything in it is unclear." >/dev/null
 
-echo "Handed over to '$name' on $machine (pane $pane). It's reading $brief."
+echo "Started '$name' on $machine (pane $pane). It's reading $brief."
