@@ -9,9 +9,11 @@
 #   task ls           list tasks with their branches, git state and agent state
 #
 # Settings live in ~/.config/task/config (a bash file, kept out of dotfiles):
-#   TASK_REPOS=(repo-a repo-b)              repos every new task gets, from TASK_WORK_ROOT
+#   TASK_REPOS=(repo-a repo-b)              repos every new task gets, from TASK_CODE_ROOT
 #   TASK_COPY_FILES=("repo-b:.env*.local")  untracked files copied from the main checkout
-#   TASK_WORK_ROOT=~/work  TASK_ROOT=~/tasks  TASK_BASE=main
+#   TASK_WORK_ROOT=~/work   shared agent docs and skills, linked into every task
+#   TASK_CODE_ROOT=~/work   main checkouts of the repos (defaults to the work root)
+#   TASK_ROOT=~/tasks  TASK_BASE=main
 set -euo pipefail
 
 config=${XDG_CONFIG_HOME:-$HOME/.config}/task/config
@@ -21,6 +23,7 @@ TASK_COPY_FILES=()
 [[ -f $config ]] && source "$config"
 
 work=${TASK_WORK_ROOT:-$HOME/work}
+code=${TASK_CODE_ROOT:-$work}
 tasks=${TASK_ROOT:-$HOME/tasks}
 base=${TASK_BASE:-main}
 
@@ -72,11 +75,11 @@ task_branch() {
 add_worktree() {
     local repo=$1 branch=$2 path=$3
     echo "== $repo"
-    git -C "$work/$repo" fetch --quiet origin "$base"
-    if git -C "$work/$repo" show-ref --verify --quiet "refs/heads/$branch"; then
-        git -C "$work/$repo" worktree add "$path" "$branch"
+    git -C "$code/$repo" fetch --quiet origin "$base"
+    if git -C "$code/$repo" show-ref --verify --quiet "refs/heads/$branch"; then
+        git -C "$code/$repo" worktree add "$path" "$branch"
     else
-        git -C "$work/$repo" worktree add --no-track -b "$branch" "$path" "origin/$base"
+        git -C "$code/$repo" worktree add --no-track -b "$branch" "$path" "origin/$base"
     fi
 }
 
@@ -86,7 +89,7 @@ copy_files() {
         repo=${entry%%:*}
         pattern=${entry#*:}
         [[ -d $dir/$repo ]] || continue
-        for file in "$work/$repo"/$pattern; do
+        for file in "$code/$repo"/$pattern; do
             if [[ -f $file ]]; then
                 cp -n "$file" "$dir/$repo/"
             fi
@@ -189,9 +192,9 @@ cmd_add() {
     dir=$tasks/$name
 
     if [[ -z $repo ]]; then
-        repo=$(for candidate in "$work"/*/; do
+        repo=$(for candidate in "$code"/*/; do
             candidate=$(basename "$candidate")
-            if [[ -e $work/$candidate/.git && ! -e $dir/$candidate ]]; then
+            if [[ -e $code/$candidate/.git && ! -e $dir/$candidate ]]; then
                 echo "$candidate"
             fi
         done | fzf --prompt 'add repo> ' || true)
@@ -199,7 +202,7 @@ cmd_add() {
     fi
 
     require_name "$repo"
-    [[ -e $work/$repo/.git ]] || die "No git repo at $work/$repo"
+    [[ -e $code/$repo/.git ]] || die "No git repo at $code/$repo"
     [[ ! -e $dir/$repo ]] || die "$dir/$repo already exists"
 
     branch=$(task_branch "$dir")
