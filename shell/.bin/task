@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# A task is a piece of work: ~/tasks/<name>/ with a worktree per repo, a tmux session (or herdr
-# workspace) and Claude.
+# A task is a piece of work: ~/tasks/<name>/ with a worktree per repo, and (with TASK_MUX=tmux) a
+# tmux session running Claude.
 #
 #   task new [name]   asks for a name (then lets you edit folder and branch); with a name
 #                     (`task new fix/chart totals`, `task new AD-4512 chart totals`) it doesn't ask.
 #                     A name starting with a ticket key gives Claude a prompt to read that ticket
 #   task add [repo]   add another repo from the code root to the current task, on the task's branch
-#   task done [name]  remove a task's worktrees and its session or workspace, keeping the branches
+#   task done [name]  remove a task's worktrees (and tmux session), keeping the branches
 #   task ls           list tasks with their branches, git state and agent state
 #
 # Settings live in ~/.config/task/config (a bash file, kept out of dotfiles):
@@ -15,7 +15,7 @@
 #   TASK_WORK_ROOT=~/work   shared agent docs and skills, linked into every task
 #   TASK_CODE_ROOT=~/work   main checkouts of the repos (defaults to the work root)
 #   TASK_ROOT=~/tasks  TASK_BASE=main
-#   TASK_MUX=tmux           tmux (a session per task) or herdr (a workspace per task)
+#   TASK_MUX=tmux           tmux (a session per task) or none (just the folder, for agents to use)
 set -euo pipefail
 
 config=${XDG_CONFIG_HOME:-$HOME/.config}/task/config
@@ -39,47 +39,12 @@ die() {
     exit 1
 }
 
-[[ $mux == tmux || $mux == herdr ]] || die "TASK_MUX must be tmux or herdr, not '$mux'"
+[[ $mux == tmux || $mux == none ]] || die "TASK_MUX must be tmux or none, not '$mux'"
 
-# The herdr workspace a task opened (labelled with the task's name), if it's still open.
-herdr_workspace() {
-    herdr workspace list 2>/dev/null |
-        jq -r --arg name "$1" 'first(.result.workspaces[] | select(.label == $name) | .workspace_id) // empty'
-}
-
-# One herdr workspace per task, laid out like the tmux session: the agent, an editor tab and a
-# tab for the servers you run. Claude starts in the task folder so it loads the shared docs.
-open_herdr_task() {
-    local name=$1 dir=$2 ws created pane
-
-    ws=$(herdr_workspace "$name")
-    if [[ -n $ws ]]; then
-        herdr workspace focus "$ws" >/dev/null
-        return
-    fi
-
-    created=$(herdr workspace create --cwd "$dir" --label "$name" --focus)
-    ws=$(jq -r '.result.workspace.workspace_id' <<<"$created")
-    pane=$(jq -r '.result.root_pane.pane_id' <<<"$created")
-    herdr tab rename "$(jq -r '.result.tab.tab_id' <<<"$created")" agent >/dev/null
-    herdr tab create --workspace "$ws" --cwd "$dir" --label code --no-focus >/dev/null
-    herdr tab create --workspace "$ws" --cwd "$dir" --label servers --no-focus >/dev/null
-    # Typed into a shell, so quote the folder name rather than trust it.
-    herdr pane run "$pane" "agent-tmux launch $(printf '%q' "$name")" >/dev/null
-}
-
-# Closes the task's tmux session or herdr workspace, and everything running in it.
+# Closes the task's tmux session, and everything running in it.
 close_task_view() {
-    local name=$1 ws
-
-    if [[ $mux == herdr ]]; then
-        ws=$(herdr_workspace "$name")
-        if [[ -n $ws ]]; then
-            herdr workspace close "$ws" >/dev/null 2>&1 || true
-        fi
-    else
-        tmux kill-session -t="task/$name" 2>/dev/null || true
-    fi
+    [[ $mux == tmux ]] || return 0
+    tmux kill-session -t="task/$1" 2>/dev/null || true
 }
 
 # Task and repo names become paths, tmux session names and shell words, so keep them plain.
@@ -221,15 +186,15 @@ cmd_new() {
         [[ -d $work/.claude/skills ]] && ln -s "$work/.claude/skills" "$dir/.claude/skills"
         [[ -f $work/.claude/settings.local.json ]] && ln -s "$work/.claude/settings.local.json" "$dir/.claude/settings.local.json"
 
-        printf '%s' "$prompt" >"$dir/.claude/task-prompt"
+        [[ $mux == tmux ]] && printf '%s' "$prompt" >"$dir/.claude/task-prompt"
     fi
 
-    trust_folder "$dir"
-    if [[ $mux == herdr ]]; then
-        open_herdr_task "$name" "$dir"
-    else
-        exec tmux-sessionizer "$dir"
+    if [[ $mux == none ]]; then
+        echo "$dir"
+        return
     fi
+    trust_folder "$dir"
+    exec tmux-sessionizer "$dir"
 }
 
 cmd_add() {
@@ -274,7 +239,7 @@ procs_in() {
 }
 
 cmd_done() {
-    local name dir session wt branch main_repo answer remaining="" yes=0 blocked=0 view handoff
+    local name dir session wt branch main_repo answer remaining="" yes=0 blocked=0 what
     local -a worktrees=() broken=()
 
     if [[ ${1:-} == --yes ]]; then
@@ -321,24 +286,15 @@ cmd_done() {
     done
     [[ $blocked == 0 ]] || exit 1
 
-    if [[ $mux == herdr ]]; then
-        view="herdr workspace"
-    else
-        view="tmux session"
-    fi
+    what=$dir
+    [[ $mux == tmux ]] && what="$dir and its tmux session"
     if ((yes == 0)); then
-        read -r -p "Remove $dir and its $view? [y/N] " answer
+        read -r -p "Remove $what? [y/N] " answer
         [[ $answer == [yY] ]] || exit 0
     fi
 
-    # Closing the task's session or workspace from inside it would kill this script too,
-    # so hand the removal to one outside it and switch there.
-    if [[ $mux == herdr && -n ${HERDR_WORKSPACE_ID:-} && $HERDR_WORKSPACE_ID == "$(herdr_workspace "$name")" ]]; then
-        handoff=$(herdr workspace create --cwd "$work" --label "done $name" --focus)
-        herdr pane run "$(jq -r '.result.root_pane.pane_id' <<<"$handoff")" \
-            "$(printf '%q ' "${BASH_SOURCE[0]}" "done" --yes "$name")" >/dev/null
-        exit 0
-    fi
+    # Killing the task's session from inside it would kill this script too,
+    # so hand the removal to a window in the work session and switch there.
     if [[ $mux == tmux && -n ${TMUX_PANE:-} && $(tmux display -p -t "$TMUX_PANE" '#S') == "$session" ]]; then
         tmux has-session -t =work 2>/dev/null || tmux new-session -d -s work -c "$work"
         tmux new-window -t '=work:' -n "done $name" -c "$work" \
@@ -387,7 +343,7 @@ cmd_done() {
 }
 
 cmd_ls() {
-    local dir name session icons wt branch dirty unpushed joined ws status
+    local dir name session icons wt branch dirty unpushed joined
     local -a state
 
     if ! compgen -G "$tasks/*/" >/dev/null; then
@@ -400,17 +356,8 @@ cmd_ls() {
         name=$(basename "$dir")
         session=task/$name
 
-        if [[ $mux == herdr ]]; then
-            ws=$(herdr_workspace "$name")
-            if [[ -n $ws ]]; then
-                status=$(herdr workspace get "$ws" 2>/dev/null | jq -r '.result.workspace.agent_status // empty')
-                case $status in
-                    blocked) icons="! " ;; working) icons="◐ " ;; done) icons="✓ " ;; idle) icons="· " ;; *) icons="" ;;
-                esac
-                printf '\e[1m%s\e[0m  \e[32mopen\e[0m %s\n' "$name" "$icons"
-            else
-                printf '\e[1m%s\e[0m  \e[90mclosed\e[0m\n' "$name"
-            fi
+        if [[ $mux == none ]]; then
+            printf '\e[1m%s\e[0m\n' "$name"
         elif tmux has-session -t="$session" 2>/dev/null; then
             icons=$(tmux list-windows -t "=$session" -F '#{@agent}' | awk '
                 $1 == "wait" { printf "! " } $1 == "busy" { printf "◐ " }
