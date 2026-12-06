@@ -2,7 +2,12 @@
 
 work=${TASK_WORK_ROOT:-$HOME/work}
 tasks=${TASK_ROOT:-$HOME/tasks}
+# An Incus VM whose folders are listed too, reached over ssh under the same name. Picking one opens a host
+# session that drops into that folder in the VM: one tmux on the host, none nested inside the VM.
+# Set it empty to list host folders only.
+vm=${SESSIONIZER_VM-dev}
 
+# The VM has the same $HOME path, and the work and tasks roots under it, so one naming scheme fits both.
 session_name() {
     local dir=${1%/} parent name
     parent=$(basename "$(dirname "$dir")")
@@ -22,47 +27,58 @@ session_name() {
     echo "${name//:/_}"
 }
 
+host_dirs() {
+    echo "$work"
+    find -L "$tasks" -mindepth 1 -maxdepth 1 -type d 2>/dev/null
+    find -L ~/projects ~/vaults ~/experiments ~/code -mindepth 1 -maxdepth 1 -type d -not -name '*-worktrees' 2>/dev/null
+    find -L ~/code/*-worktrees -mindepth 1 -maxdepth 1 -type d 2>/dev/null
+}
+
+# incus exec, not ssh: it answers in tens of milliseconds, and a stopped or missing VM just lists nothing.
+vm_dirs() {
+    [[ -n $vm ]] && command -v incus > /dev/null || return 0
+    timeout 3 incus exec "$vm" --user "$(id -u)" --group "$(id -g)" --env HOME="$HOME" -- \
+        sh -c 'for d in "$1" "$2"/* "$HOME"/code/* "$HOME"/code/*-worktrees/*; do
+                   case $d in *-worktrees) continue ;; esac
+                   [ -d "$d" ] && echo "$d"
+               done' sh "$work" "$tasks" 2> /dev/null
+}
+
+# name <tab> where ("-" for the host) <tab> folder
 candidates() {
     local dir
-    {
-        echo "$work"
-        find -L "$tasks" -mindepth 1 -maxdepth 1 -type d 2>/dev/null
-        find -L ~/projects ~/vaults ~/experiments ~/code -mindepth 1 -maxdepth 1 -type d -not -name '*-worktrees' 2>/dev/null
-        find -L ~/code/*-worktrees -mindepth 1 -maxdepth 1 -type d 2>/dev/null
-    } | while read -r dir; do
-        printf '%s\t%s\n' "$(session_name "$dir")" "$dir"
+    host_dirs | while read -r dir; do
+        printf '%s\t-\t%s\n' "$(session_name "$dir")" "$dir"
+    done
+    vm_dirs | while read -r dir; do
+        printf '%s\t%s\t%s\n' "$vm/$(session_name "$dir")" "$vm" "$dir"
     done
 }
 
-# Task folders (made by `task new`) hold one worktree per repo, opened with the agent layout:
-# the agent, an editor window, and a window for the servers you run.
-new_task_session() {
-    local name=$1 dir=$2
-
-    tmux new-session -ds "$name" -c "$dir" -n agent
-    tmux new-window -d -t "=$name:" -c "$dir" -n code
-    tmux new-window -d -t "=$name:" -c "$dir" -n servers
-    # Typed into a shell, so quote the folder name rather than trust it.
-    tmux send-keys -t "=$name:agent" "agent-tmux launch $(printf '%q' "$(basename "$dir")")" Enter
-}
-
 if [[ $# -eq 1 ]]; then
+    where=-
     selected=${1%/}
+    selected_name=$(session_name "$selected")
 else
-    selected=$(candidates | fzf --prompt "> " --delimiter '\t' --with-nth 1 --tiebreak=begin,length | cut -f2)
+    line=$(candidates | fzf --prompt "> " --delimiter '\t' --with-nth 1 --tiebreak=begin,length)
+    IFS=$'\t' read -r selected_name where selected <<< "$line"
 fi
 
 if [[ -z $selected ]]; then
     exit 0
 fi
 
-selected_name=$(session_name "$selected")
-
 if ! tmux has-session -t="$selected_name" 2> /dev/null; then
-    if [[ $(dirname "$selected") == "$tasks" ]]; then
-        new_task_session "$selected_name" "$selected"
-    else
+    if [[ $where == - ]]; then
         tmux new-session -ds "$selected_name" -c "$selected"
+    else
+        # A login shell in that folder in the VM, for the first window and every window or split after it.
+        remote="cd $(printf '%q' "$selected") && exec \"\$SHELL\" -l"
+        open="ssh -t $(printf '%q' "$where") $(printf '%q' "$remote")"
+        tmux new-session -ds "$selected_name" -c "$HOME" "$open"
+        tmux set-option -t "=$selected_name:" default-command "$open"
+        # vm-indicator.tmux badges sessions that have this set.
+        tmux set-option -t "=$selected_name:" @vm "$where"
     fi
 fi
 
