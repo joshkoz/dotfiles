@@ -96,7 +96,7 @@ hl.permission({ binary = "^dpb-ferris-sweep.*$", type = "keyboard", mode = "allo
 hl.permission({ binary = "^logitech-mx-vertical$", type = "keyboard", mode = "allow" })
 hl.permission({ binary = "^cooler-master-technology-inc\\.-mh752.*$", type = "keyboard", mode = "allow" }) -- headset media keys
 hl.permission({ binary = "^(video-bus|power-button(-1)?)$", type = "keyboard", mode = "allow" })
-hl.permission({ binary = "^hl-virtual-keyboard-noctalia$", type = "keyboard", mode = "allow" })
+hl.permission({ binary = "^hl-virtual-keyboard-\\.?noctalia(-wrapped)?$", type = "keyboard", mode = "allow" })
 hl.permission({ binary = ".*", type = "keyboard", mode = "ask" }) -- must stay last
 
 -----------------------

@@ -1,7 +1,7 @@
 -- --- Communication (WS 1) ---
 hl.window_rule({
   name = "Slack",
-  match = { class = "^(Slack|slack)$" },
+  match = { class = "^(Slack|slack|com\\.slack\\.Slack)$" }, -- native | Flatpak
   workspace = "1",
   tag = "+comm",
 })
@@ -16,7 +16,7 @@ hl.window_rule({
 -- --- Development & Tools (WS 3, 5, 8, 9) ---
 hl.window_rule({
   name = "Obsidian",
-  match = { class = "^(obsidian)$" },
+  match = { class = "^(obsidian|md\\.obsidian\\.Obsidian)$" }, -- native | Flatpak
   workspace = "3",
   tag = "+dev",
 })
@@ -59,7 +59,7 @@ hl.window_rule({
 -- --- Media (WS 10) ---
 hl.window_rule({
   name = "Spotify",
-  match = { class = "^(Spotify|spotify)$" },
+  match = { class = "^(Spotify|spotify|com\\.spotify\\.Client)$" }, -- native | Flatpak
   workspace = "10",
   tag = "+media",
 })
