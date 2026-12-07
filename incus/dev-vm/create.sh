@@ -3,7 +3,8 @@
 # restricted Incus project). Usage: incus/dev-vm/create.sh [name]   (default: dev)
 #
 # - Arch cloud image, 12 vCPU / 24 GiB / 200 GiB, fixed IP on incusbr0 (ssh alias `dev`)
-# - dotfiles mounted read-only at /mnt/dotfiles; nothing else from the host
+# - dotfiles mounted read-only at /mnt/dotfiles, ~/work read-write at the same path; nothing else
+#   from the host
 # - git/GitHub only through the host's 1Password agent, forwarded on `ssh dev` (ForwardAgent)
 set -euo pipefail
 
@@ -29,15 +30,17 @@ incus init "$image" "$name" --vm \
 	-c security.secureboot=false \
 	-c boot.autostart=true \
 	-c cloud-init.user-data="$userdata" \
+	-c raw.idmap="both 1000 1000" \
 	-d root,size=200GiB
 incus config device override "$name" eth0 ipv4.address="$ip"
 incus config device add "$name" dotfiles disk source="$dotfiles" path=/mnt/dotfiles readonly=true >/dev/null
-# Shared work data, read-write (one copy: host DataGrip exports, agents in the VM read/write).
-# Needs the paths in the project's restricted.devices.disk.paths.
-for d in scratch reports; do
-	[[ -d $HOME/work/$d ]] &&
-		incus config device add "$name" "work-$d" disk source="$HOME/work/$d" path="/home/joshua/work/$d" >/dev/null
-done
+# The whole of ~/work, read-write at the same path: one shared brain for host and VM agents.
+# Needs ~/work in the project's restricted.devices.disk.paths (nixos-config modules/incus.nix).
+# raw.idmap above is what makes it writable: without an idmap, incus starts the share's virtiofsd
+# with --translate-uid=forbid-guest for every guest uid, so reads work and every create fails with
+# "Input/output error". The project allows mapping only uid/gid 1000. Files the VM creates get host
+# gid 1000, which has no group on the host (mine is users/100); harmless.
+incus config device add "$name" work disk source="$HOME/work" path="/home/joshua/work" >/dev/null
 
 echo "==> starting"
 incus start "$name"
