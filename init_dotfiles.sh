@@ -25,7 +25,7 @@ case "$(uname -s)" in
         skip+=('*-linux' claude fontconfig hyprland noctalia systemd testcontainers x11 xdg)
         ;;
     Linux)
-        skip+=('*-macos' aerospace alacritty)
+        skip+=('*-macos' aerospace)
         ;;
 esac
 
