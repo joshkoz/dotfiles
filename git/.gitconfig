@@ -4,8 +4,8 @@
 	signingkey = ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA7g+PRiOEkql1HTW4Rq16JgZsK5HsbkIjjvknTWSYhe
 [commit]
 	template = ~/.git-templates/git-commit-template
+	gpgsign = true
     verbose = true
-	gpgsign = false
 [gpg]
 	format = ssh
 [gpg "ssh"]
@@ -67,3 +67,6 @@
 	ui = auto
 [fetch]
 	prune = true
+[include]
+	# Per-OS settings: git-macos/ provides this file; it does not exist on Linux
+	path = ~/.config/git/os.gitconfig
