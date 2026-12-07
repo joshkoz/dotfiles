@@ -58,7 +58,7 @@ run_as_user "
 	# skeleton files would make stow refuse to link the dotfiles' versions
 	for f in ~/.bashrc ~/.bash_profile ~/.bash_logout ~/.zshrc ~/.zshenv; do [[ -L \$f ]] || rm -f \$f; done
 	cd ~/projects/dotfiles
-	stow --no-folding -R -t ~ shell git ssh neovim tmux opencode claude testcontainers
+	stow --no-folding -R -t ~ shell git ssh ssh-linux neovim tmux opencode claude testcontainers
 	# rootless podman API socket (docker-compose and Testcontainers use DOCKER_HOST)
 	ln -sfn /usr/lib/systemd/user/podman.socket ~/.config/systemd/user/sockets.target.wants/podman.socket
 "
