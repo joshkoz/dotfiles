@@ -94,11 +94,13 @@ add_worktree() {
     fi
 }
 
+# Pass a repo to copy only that repo's files (task add), leaving the others as they are.
 copy_files() {
-    local dir=$1 entry repo pattern file
+    local dir=$1 only=${2:-} entry repo pattern file
     for entry in "${TASK_COPY_FILES[@]}"; do
         repo=${entry%%:*}
         pattern=${entry#*:}
+        [[ -z $only || $repo == "$only" ]] || continue
         [[ -d $dir/$repo ]] || continue
         for file in "$code/$repo"/$pattern; do
             if [[ -f $file ]]; then
@@ -224,6 +226,7 @@ cmd_add() {
     [[ -n $branch ]] || die "Can't tell the task's branch: $dir has no working worktrees"
 
     add_worktree "$repo" "$branch" "$dir/$repo"
+    copy_files "$dir" "$repo"
 }
 
 # Processes working inside a task folder, other than this script and the shell that ran it.
