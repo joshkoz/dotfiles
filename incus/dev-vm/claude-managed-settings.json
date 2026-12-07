@@ -1,0 +1,35 @@
+{
+  "sandbox": {
+    "enabled": true,
+    "failIfUnavailable": true,
+    "autoAllowBashIfSandboxed": true,
+    "excludedCommands": [
+      "docker-compose *",
+      "podman *",
+      "dotnet run *",
+      "dotnet test *"
+    ],
+    "filesystem": {
+      "allowWrite": ["~/work/scratch", "~/work/reports"]
+    },
+    "credentials": {
+      "files": [
+        { "path": "~/.ssh", "mode": "deny" },
+        { "path": "~/.local/state/gcp-token", "mode": "deny" }
+      ]
+    },
+    "network": {
+      "allowedDomains": [
+        "github.com",
+        "*.github.com",
+        "*.githubusercontent.com",
+        "api.nuget.org",
+        "*.nuget.org",
+        "registry.npmjs.org",
+        "*.npmjs.org",
+        "cdn.playwright.dev",
+        "playwright.download.prss.microsoft.com"
+      ]
+    }
+  }
+}

@@ -1,0 +1,399 @@
+#!/usr/bin/env bash
+# A task is a piece of work: ~/tasks/<name>/ with a worktree per repo, and (with TASK_MUX=tmux) a
+# tmux session running Claude.
+#
+#   task new [name]   asks for a name (then lets you edit folder and branch); with a name
+#                     (`task new fix/chart totals`, `task new AD-4512 chart totals`) it doesn't ask.
+#                     A name starting with a ticket key gives Claude a prompt to read that ticket
+#   task add [repo]   add another repo from the code root to the current task, on the task's branch
+#   task done [name]  remove a task's worktrees (and tmux session), keeping the branches
+#   task ls           list tasks with their branches, git state and agent state
+#
+# Settings live in ~/.config/task/config (a bash file, kept out of dotfiles):
+#   TASK_REPOS=(repo-a repo-b)              repos every new task gets, from TASK_CODE_ROOT
+#   TASK_COPY_FILES=("repo-b:.env*.local")  untracked files copied from the main checkout
+#   TASK_WORK_ROOT=~/work   shared agent docs and skills, linked into every task
+#   TASK_CODE_ROOT=~/work   main checkouts of the repos (defaults to the work root)
+#   TASK_ROOT=~/tasks  TASK_BASE=main
+#   TASK_MUX=tmux           tmux (a session per task) or none (just the folder, for agents to use)
+set -euo pipefail
+
+config=${XDG_CONFIG_HOME:-$HOME/.config}/task/config
+TASK_REPOS=()
+TASK_COPY_FILES=()
+# shellcheck source=/dev/null
+[[ -f $config ]] && source "$config"
+
+work=${TASK_WORK_ROOT:-$HOME/work}
+code=${TASK_CODE_ROOT:-$work}
+tasks=${TASK_ROOT:-$HOME/tasks}
+base=${TASK_BASE:-main}
+mux=${TASK_MUX:-tmux}
+
+usage() {
+    sed -n '2,/^set -euo/s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"
+}
+
+die() {
+    echo "$*" >&2
+    exit 1
+}
+
+[[ $mux == tmux || $mux == none ]] || die "TASK_MUX must be tmux or none, not '$mux'"
+
+# Closes the task's tmux session, and everything running in it.
+close_task_view() {
+    [[ $mux == tmux ]] || return 0
+    tmux kill-session -t="task/$1" 2>/dev/null || true
+}
+
+# Task and repo names become paths, tmux session names and shell words, so keep them plain.
+valid_name() {
+    [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]
+}
+
+require_name() {
+    valid_name "$1" || die "Not a valid name: '$1' (letters, digits, '.', '_' and '-' only)"
+}
+
+is_worktree() {
+    [[ -e $1/.git ]] && git -C "$1" rev-parse --git-dir >/dev/null 2>&1
+}
+
+current_task() {
+    local name
+    [[ $PWD == "$tasks"/* ]] || return 0
+    name=${PWD#"$tasks"/}
+    echo "${name%%/*}"
+}
+
+pick_task() {
+    find "$tasks" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null | fzf --prompt "${1:-task}> " || true
+}
+
+# Branch the task is on, read from its first working worktree.
+task_branch() {
+    local wt
+    for wt in "$1"/*/; do
+        if is_worktree "${wt%/}"; then
+            git -C "$wt" branch --show-current
+            return
+        fi
+    done
+}
+
+# Always from origin/<base>: a repo's origin/HEAD can point at a stale default branch.
+add_worktree() {
+    local repo=$1 branch=$2 path=$3
+    echo "== $repo"
+    git -C "$code/$repo" fetch --quiet origin "$base"
+    if git -C "$code/$repo" show-ref --verify --quiet "refs/heads/$branch"; then
+        git -C "$code/$repo" worktree add "$path" "$branch"
+    else
+        git -C "$code/$repo" worktree add --no-track -b "$branch" "$path" "origin/$base"
+    fi
+}
+
+# Pass a repo to copy only that repo's files (task add), leaving the others as they are.
+copy_files() {
+    local dir=$1 only=${2:-} entry repo pattern file
+    for entry in "${TASK_COPY_FILES[@]}"; do
+        repo=${entry%%:*}
+        pattern=${entry#*:}
+        [[ -z $only || $repo == "$only" ]] || continue
+        [[ -d $dir/$repo ]] || continue
+        for file in "$code/$repo"/$pattern; do
+            if [[ -f $file ]]; then
+                cp -n "$file" "$dir/$repo/"
+            fi
+        done
+    done
+}
+
+slugify() {
+    tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//' | cut -d- -f1-"${1:-6}"
+}
+
+# Claude trusts a folder without asking only when it has no permission rules of its own.
+# Task folders share the work root's settings.local.json, so each one is trusted up front.
+trust_folder() {
+    local dir=$1 config=$HOME/.claude.json tmp
+    [[ $dir == "$tasks"/* && -f $config ]] || return 0
+    tmp=$(mktemp "$config.task.XXXXXX")
+    if jq --arg dir "$dir" '.projects[$dir] = (
+            {allowedTools: [], mcpContextUris: [], mcpServers: {}, enabledMcpjsonServers: [],
+             disabledMcpjsonServers: [], hasClaudeMdExternalIncludesApproved: false,
+             hasClaudeMdExternalIncludesWarningShown: false}
+            + (.projects[$dir] // {}) + {hasTrustDialogAccepted: true})' "$config" >"$tmp"; then
+        mv "$tmp" "$config"
+    else
+        rm -f "$tmp"
+    fi
+}
+
+cmd_new() {
+    local query="" prompt="" key name prefix branch dir repo
+
+    ((${#TASK_REPOS[@]} > 0)) || die "No repos configured. Set TASK_REPOS=(...) in $config"
+
+    if [[ $# -gt 0 ]]; then
+        query="$*"
+    else
+        read -e -r -p "task (a name, or a ticket key and a few words): " query
+    fi
+    [[ -n $query ]] || exit 0
+
+    if [[ $query =~ ^(feat|fix|chore|refactor|hotfix)/(.*)$ ]]; then
+        prefix=${BASH_REMATCH[1]}
+        query=${BASH_REMATCH[2]}
+    else
+        prefix=feat
+    fi
+    name=$(slugify 99 <<<"$query")
+    branch="$prefix/$name"
+
+    # A name that starts with a ticket key (AD-4512 ...) gets Claude a starting prompt to read it
+    # (through the Atlassian MCP).
+    if [[ ${query^^} =~ ^([A-Z][A-Z0-9]+-[0-9]+)([^A-Z0-9]|$) ]]; then
+        key=${BASH_REMATCH[1]}
+        prompt="Let's work on $key. Read the ticket and its comments, look at the relevant code in ${TASK_REPOS[*]}, then tell me your plan before changing anything."
+    fi
+
+    # Names given on the command line are used as-is; picked or typed ones can be edited first.
+    if [[ $# -eq 0 ]]; then
+        read -e -r -i "$name" -p "folder: $tasks/" name
+        read -e -r -i "$branch" -p "branch: " branch
+    fi
+    require_name "$name"
+    git check-ref-format --branch "$branch" >/dev/null 2>&1 || die "Not a valid branch name: '$branch'"
+
+    dir=$tasks/$name
+
+    if [[ ! -d $dir ]]; then
+        mkdir -p "$dir/.claude"
+
+        for repo in "${TASK_REPOS[@]}"; do
+            add_worktree "$repo" "$branch" "$dir/$repo" ||
+                die "Couldn't add $repo. Fix the problem, then clean up with: task done $name"
+        done
+
+        copy_files "$dir"
+
+        # Shared with the work root: workspace instructions and skills, plus the same Claude memory and permission allow-list.
+        [[ -f $work/AGENTS.md ]] && ln -s "$work/AGENTS.md" "$dir/AGENTS.md"
+        [[ -f $work/CLAUDE.md ]] && ln -s "$work/CLAUDE.md" "$dir/CLAUDE.md"
+        # Skills look for the glossary and ADRs at the folder root, so point those back at the work root too.
+        [[ -f $work/GLOSSARY.md ]] && ln -s "$work/GLOSSARY.md" "$dir/GLOSSARY.md"
+        [[ -d $work/docs ]] && ln -s "$work/docs" "$dir/docs"
+        [[ -d $work/.claude/skills ]] && ln -s "$work/.claude/skills" "$dir/.claude/skills"
+        [[ -f $work/.claude/settings.local.json ]] && ln -s "$work/.claude/settings.local.json" "$dir/.claude/settings.local.json"
+
+        [[ $mux == tmux ]] && printf '%s' "$prompt" >"$dir/.claude/task-prompt"
+    fi
+
+    if [[ $mux == none ]]; then
+        echo "$dir"
+        return
+    fi
+    trust_folder "$dir"
+    exec tmux-sessionizer "$dir"
+}
+
+cmd_add() {
+    local repo=${1:-} name dir branch candidate
+
+    name=$(current_task)
+    [[ -n $name ]] || name=$(pick_task add)
+    [[ -n $name ]] || exit 0
+    require_name "$name"
+    dir=$tasks/$name
+
+    if [[ -z $repo ]]; then
+        repo=$(for candidate in "$code"/*/; do
+            candidate=$(basename "$candidate")
+            if [[ -e $code/$candidate/.git && ! -e $dir/$candidate ]]; then
+                echo "$candidate"
+            fi
+        done | fzf --prompt 'add repo> ' || true)
+        [[ -n $repo ]] || exit 0
+    fi
+
+    require_name "$repo"
+    [[ -e $code/$repo/.git ]] || die "No git repo at $code/$repo"
+    [[ ! -e $dir/$repo ]] || die "$dir/$repo already exists"
+
+    branch=$(task_branch "$dir")
+    [[ -n $branch ]] || die "Can't tell the task's branch: $dir has no working worktrees"
+
+    add_worktree "$repo" "$branch" "$dir/$repo"
+    copy_files "$dir" "$repo"
+}
+
+# Processes working inside a task folder, other than this script and the shell that ran it.
+procs_in() {
+    local p pid cwd
+    for p in /proc/[0-9]*; do
+        pid=${p#/proc/}
+        [[ $pid == "$$" || $pid == "$PPID" || $pid == "$BASHPID" ]] && continue
+        cwd=$(readlink "$p/cwd" 2>/dev/null) || continue
+        [[ $cwd == "$1" || $cwd == "$1"/* ]] || continue
+        echo "  $pid $(tr '\0' ' ' <"$p/cmdline" 2>/dev/null | cut -c1-100)"
+    done
+}
+
+cmd_done() {
+    local name dir session wt branch main_repo answer remaining="" yes=0 blocked=0 what
+    local -a worktrees=() broken=()
+
+    if [[ ${1:-} == --yes ]]; then
+        yes=1
+        shift
+    fi
+
+    if [[ $# -ge 1 ]]; then
+        name=$1
+    else
+        name=$(current_task)
+        [[ -n $name ]] || name=$(pick_task "done")
+    fi
+    [[ -n $name ]] || exit 0
+    require_name "$name"
+
+    dir=$tasks/$name
+    session=task/$name
+
+    if [[ ! -d $dir ]]; then
+        close_task_view "$name"
+        die "No task folder at $dir"
+    fi
+
+    for wt in "$dir"/*/; do
+        wt=${wt%/}
+        [[ -e $wt/.git ]] || continue
+        # A worktree git has already forgotten, e.g. from an interrupted removal.
+        if ! is_worktree "$wt"; then
+            broken+=("$wt")
+            continue
+        fi
+        worktrees+=("$wt")
+
+        branch=$(git -C "$wt" branch --show-current)
+        if [[ -n $(git -C "$wt" status --porcelain) ]]; then
+            echo "$(basename "$wt") ($branch) has uncommitted changes" >&2
+            blocked=1
+        fi
+        if [[ -n $(git -C "$wt" log --oneline HEAD --not --remotes) ]]; then
+            echo "$(basename "$wt") ($branch) has commits that aren't pushed" >&2
+            blocked=1
+        fi
+    done
+    [[ $blocked == 0 ]] || exit 1
+
+    what=$dir
+    [[ $mux == tmux ]] && what="$dir and its tmux session"
+    if ((yes == 0)); then
+        read -r -p "Remove $what? [y/N] " answer
+        [[ $answer == [yY] ]] || exit 0
+    fi
+
+    # Killing the task's session from inside it would kill this script too,
+    # so hand the removal to a window in the work session and switch there.
+    if [[ $mux == tmux && -n ${TMUX_PANE:-} && $(tmux display -p -t "$TMUX_PANE" '#S') == "$session" ]]; then
+        tmux has-session -t =work 2>/dev/null || tmux new-session -d -s work -c "$work"
+        tmux new-window -t '=work:' -n "done $name" -c "$work" \
+            "$(printf '%q ' "${BASH_SOURCE[0]}" "done" --yes "$name"); echo; read -r -n 1 -s -p 'Press any key to close'"
+        tmux switch-client -t '=work'
+        exit 0
+    fi
+
+    # Stop everything running in the task first (servers, Claude, editors).
+    # A dev server still writing into a worktree makes git's delete fail halfway.
+    cd "$work"
+    close_task_view "$name"
+    for _ in $(seq 50); do
+        remaining=$(procs_in "$dir")
+        [[ -z $remaining ]] && break
+        sleep 0.2
+    done
+    if [[ -n $remaining ]]; then
+        echo "Still running in $dir, stop these and run task done again:" >&2
+        die "$remaining"
+    fi
+
+    # Remove each worktree via the repo it belongs to, whatever its folder is called.
+    for wt in "${worktrees[@]}"; do
+        main_repo=$(dirname "$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir)")
+        branch=$(git -C "$wt" branch --show-current)
+        git -C "$main_repo" worktree remove "$wt"
+        echo "Removed $(basename "$main_repo") worktree, kept branch $branch"
+    done
+
+    for wt in "${broken[@]}"; do
+        echo "$(basename "$wt") is left over from an interrupted removal and git no longer tracks it." >&2
+        echo "Check nothing in it matters, then delete it with: rm -rf $(printf '%q' "$wt")" >&2
+    done
+
+    # Only remove what task new linked in; a real settings file may hold task-specific rules.
+    [[ -L $dir/AGENTS.md ]] && rm "$dir/AGENTS.md"
+    [[ -L $dir/CLAUDE.md ]] && rm "$dir/CLAUDE.md"
+    [[ -L $dir/GLOSSARY.md ]] && rm "$dir/GLOSSARY.md"
+    [[ -L $dir/docs ]] && rm "$dir/docs"
+    [[ -L $dir/.claude/skills ]] && rm "$dir/.claude/skills"
+    [[ -L $dir/.claude/settings.local.json ]] && rm "$dir/.claude/settings.local.json"
+    rm -f "$dir/.claude/task-prompt"
+    rmdir "$dir/.claude" 2>/dev/null || true
+    rmdir "$dir" 2>/dev/null || echo "Left $dir in place, it still has files in it" >&2
+}
+
+cmd_ls() {
+    local dir name session icons wt branch dirty unpushed joined
+    local -a state
+
+    if ! compgen -G "$tasks/*/" >/dev/null; then
+        echo "No tasks in $tasks"
+        return
+    fi
+
+    for dir in "$tasks"/*/; do
+        dir=${dir%/}
+        name=$(basename "$dir")
+        session=task/$name
+
+        if [[ $mux == none ]]; then
+            printf '\e[1m%s\e[0m\n' "$name"
+        elif tmux has-session -t="$session" 2>/dev/null; then
+            icons=$(tmux list-windows -t "=$session" -F '#{@agent}' | awk '
+                $1 == "wait" { printf "! " } $1 == "busy" { printf "◐ " }
+                $1 == "done" { printf "✓ " } $1 == "idle" { printf "· " }')
+            printf '\e[1m%s\e[0m  \e[32mopen\e[0m %s\n' "$name" "$icons"
+        else
+            printf '\e[1m%s\e[0m  \e[90mclosed\e[0m\n' "$name"
+        fi
+
+        for wt in "$dir"/*/; do
+            wt=${wt%/}
+            [[ -e $wt/.git ]] || continue
+            if ! is_worktree "$wt"; then
+                printf '  %-18s \e[31m%s\e[0m\n' "$(basename "$wt")" "broken: git no longer tracks this worktree"
+                continue
+            fi
+            branch=$(git -C "$wt" branch --show-current)
+            dirty=$(git -C "$wt" status --porcelain | wc -l)
+            unpushed=$(git -C "$wt" rev-list --count HEAD --not --remotes)
+            state=()
+            ((dirty > 0)) && state+=("$dirty changed")
+            ((unpushed > 0)) && state+=("$unpushed unpushed")
+            ((${#state[@]} == 0)) && state=(clean)
+            joined=$(IFS=,; echo "${state[*]}")
+            printf '  %-18s %-45s %s\n' "$(basename "$wt")" "$branch" "${joined//,/, }"
+        done
+    done
+}
+
+case ${1:-} in
+    new) shift; cmd_new "$@" ;;
+    add) shift; cmd_add "$@" ;;
+    done) shift; cmd_done "$@" ;;
+    ls) cmd_ls ;;
+    *) usage; exit 2 ;;
+esac

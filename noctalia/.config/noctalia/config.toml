@@ -1,0 +1,202 @@
+# Noctalia v5 config. Replaces waybar + dunst + wofi (as the launcher).
+# Docs: https://docs.noctalia.dev/noctalia/configuration/
+# Settings changed in the GUI are saved to ~/.local/state/noctalia/settings.toml and win over this file.
+
+[theme]
+source = "custom"
+custom_palette = "Kanagawabones"   # palettes/Kanagawabones.json: Ghostty's Kanagawabones colours
+builtin = "Kanagawa"               # used if source is switched back to "builtin"
+# pick themes with SUPER+SHIFT+T (opens Noctalia's theme settings)
+mode = "dark"
+
+    # Apps that follow Noctalia's palette:
+    # - hyprland: window borders (writes hypr/noctalia.lua)
+    # - gtk3/gtk4: writes gtk-{3,4}.0/noctalia.css, imports it from gtk.css, and selects
+    #   the adw-gtk3(-dark) theme (needs the adw-gtk-theme package)
+    # - ghostty: writes ghostty/themes/noctalia and sets `theme = noctalia` in the ghostty config
+    # - cava: audio visualiser colours
+    # - qt: writes qt{5,6}ct/colors/noctalia.conf; qt5ct.conf/qt6ct.conf point color_scheme_path
+    #   at it (style = Fusion, custom_palette = true)
+    [theme.templates]
+    enable_builtin_templates = true
+    builtin_ids = [ "hyprland", "gtk3", "gtk4", "ghostty", "cava", "qt" ]
+    enable_community_templates = false
+
+[shell]
+launch_apps_as_systemd_services = true   # apps launched from Noctalia survive a Noctalia restart
+clipboard_enabled = true                 # clipboard history panel on SUPER+V (replaces cliphist)
+clipboard_history_max_entries = 20       # keep history short; it's also cleared on lock, at start and every 30 min (clipboard-clear.timer)
+polkit_agent = true                      # admin password prompts (replaces hyprpolkitagent)
+time_format = "{:%-I:%M %p}"             # 12-hour time across the shell UI (lock screen etc.)
+
+    # Screenshots (CTRL+SHIFT+S): select a region, then the annotator opens like Satty did.
+    # In the annotator, Enter (or Ctrl+C) copies and Ctrl+S saves to ~/Pictures (each closes it).
+    [shell.screenshot]
+    annotate = true
+    filename_pattern = "screenshot-%Y-%m-%d_%H-%M-%S"   # same names as the old screenshot.sh
+    append_mode_suffix = false
+
+    # Session menu: the default five actions, but Log out goes through stop-hyprland-session
+    # (stops hyprland-session.target before exiting Hyprland, like the old wlogout button).
+    # systemd-run puts it in its own unit: the script stops noctalia.service, which would
+    # otherwise kill the script halfway through.
+    [[shell.session.actions]]
+    action = "lock"
+
+    [[shell.session.actions]]
+    action = "logout"
+    command = "systemd-run --user --collect --quiet /home/joshua/.bin/stop-hyprland-session --force"
+
+    [[shell.session.actions]]
+    action = "lock_and_suspend"
+
+    [[shell.session.actions]]
+    action = "reboot"
+
+    [[shell.session.actions]]
+    action = "shutdown"
+    variant = "destructive"
+
+    # Login screen (noctalia-greeter): no automatic sync. Sync runs a root helper, and passwordless
+    # sync let any of my processes trigger it without auth. The greeter wallpaper is pinned in
+    # /var/lib/noctalia-greeter/greeter.toml (ocean-wide-1). To push palette/font/monitor changes,
+    # run `noctalia msg greeter-sync` and approve with YubiKey + PIN.
+    [shell.greeter_sync]
+    auto_sync = false
+
+    [shell.animation]
+    speed = 3.0                          # multiplier: 1.0 = default, higher = snappier panels/launcher
+
+    [shell.launcher]
+    fetch_exchange_rates = false         # no currency lookups to third-party servers from the calculator
+
+# Wallpapers: one 7680x2160 image spans both 4K monitors (DP-1 left, DP-2 right).
+# Pick with SUPER+SHIFT+W, the bar's wallpaper button, or "/wall" in the launcher.
+[wallpaper]
+enabled = true
+fill_mode = "span"
+directory = "/home/joshua/Pictures/wallpapers"
+
+    [wallpaper.default]
+    path = "/home/joshua/Pictures/wallpapers/forest-wide.jpg"
+
+[hooks]
+started = [ "~/.config/noctalia/hooks/hypr-rounding.sh", "noctalia msg clipboard-clear" ]
+# Lock 1Password and wipe clipboard history (copied passwords shouldn't outlive the session)
+session_locked = [ "pidof 1password >/dev/null && 1password --lock || true", "noctalia msg clipboard-clear" ]
+
+# ---------------------------------------------------------------------------
+# Bar: laid out like the old waybar. Full width along the bottom, flat edges,
+# workspaces left, now playing in the middle, tray/volume/clock on the right.
+# ---------------------------------------------------------------------------
+[bar]
+order = [ "default" ]
+
+    [bar.default]
+    position = "bottom"
+    margin_ends = 0              # span the whole screen (default 100 makes it a floating island)
+    margin_edge = 0
+    radius = 0                   # square ends, like waybar
+    concave_edge_corners = false
+    thickness = 30
+    padding = 12
+    widget_spacing = 12
+
+    # Same left/middle/right split as waybar, plus most of Noctalia's default widgets.
+    # Left out: launcher (SUPER+SPACE), wallpaper (SUPER+SHIFT+W), clipboard (SUPER+V),
+    # control-center (media/network/volume widgets open its tabs),
+    # brightness (no backlight on this desktop) and battery (no system battery).
+    start = [ "workspaces" ]
+    center = [ "media" ]
+    end = [
+        "privacy",               # mic / camera / screen-capture indicator (only shows while in use)
+        "tray",
+        "notifications",
+        "network",
+        "bluetooth",
+        "volume",
+        "clock-gap",
+        "clock",
+        "clock-gap",
+        "session"
+    ]
+
+# Lock screen + idle (replaces hyprlock/hypridle). Also locks on `loginctl lock-session`
+# and before suspend (lock_before_suspend, on by default).
+[lockscreen]
+transition = [ "fade" ]          # lock/unlock animation; [] = instant
+transition_duration = 600        # milliseconds (default 1500)
+blur_intensity = 0.8             # wallpaper blur behind the lock UI (default 0.5)
+fingerprint = false              # no fingerprint reader; unlock is password or YubiKey + PIN (PAM service `login`)
+# Login box: no media info/controls or reboot/shutdown buttons while locked. These per-monitor
+# settings live in ~/.local/state/noctalia/settings.toml (set with `noctalia msg config-set`).
+
+[idle.behavior.lock]
+action = "lock"
+timeout = 300                    # 5 minutes, same as the old hypridle setup
+enabled = true
+
+# Screen-off stays disabled: DPMS off crashes Hyprland intermittently on NVIDIA (dies in the
+# DRM connector probe aquamarine runs after outputs are disabled; started Nov 2026, possibly
+# kernel 7.2.14). Re-enable once fixed upstream.
+[idle.behavior.screen-off]
+enabled = false
+
+[widget.media]
+hide_when_no_media = true        # nothing at all when no player is running
+
+[widget.privacy]
+hide_inactive = true             # appears only while the mic, camera or screen is being captured
+
+[widget.network]
+show_label = false               # icon only; hover for the network name
+
+[widget.volume]
+show_label = false               # icon only; the OSD shows the level when it changes
+
+# extra breathing room either side of the clock (on top of widget_spacing)
+[widget.clock-gap]
+type = "spacer"
+length = 24
+
+[widget.clock]
+format = "{:%-I:%M %p}"          # bar clock, 12-hour (e.g. 9:05 PM)
+
+# Weather and night light (sunset/sunrise) use a fixed location instead of IP lookup
+[location]
+address = "Melbourne, Australia"
+auto_locate = false
+
+# Enter copies in the screenshot annotator (like Satty). The copy keybind is only used by the
+# screenshot region overlay and annotator, so this doesn't change Enter anywhere else.
+[keybinds]
+copy = [ "Ctrl+c", "Return", "KP_Enter" ]
+
+# Volume/brightness/etc. popups: bottom middle, just above the bar
+[osd]
+position = "bottom_center"
+
+# ---------------------------------------------------------------------------
+# Notifications (replaces dunst; dunst was top-right too)
+# ---------------------------------------------------------------------------
+[notification]
+position = "top_right"
+history_retention_hours = 24     # default 0 keeps history forever (Slack/email previews, sign-in codes)
+keep_dismissed_in_history = false
+
+# ---------------------------------------------------------------------------
+# Plugins: none installed. Plugins are trusted code (like a script I run), so don't
+# pull or auto-update anything from the official/community git sources.
+# ---------------------------------------------------------------------------
+[plugins]
+auto_update = "none"
+
+    [[plugins.source]]
+    name = "official"
+    kind = "git"
+    enabled = false
+
+    [[plugins.source]]
+    name = "community"
+    kind = "git"
+    enabled = false

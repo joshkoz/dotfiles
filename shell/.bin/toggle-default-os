@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Toggles which OS this PC boots by default: Arch or NixOS, each on its own disk with its own Limine.
+# Moves the chosen disk's UEFI boot entries to the front of BootOrder, leaving the rest in order.
+# Changing it needs admin rights (sudo on Arch, run0 on NixOS).
+#
+#   toggle-default-os               switch the default to the other OS
+#   toggle-default-os arch|nixos    make that one the default
+#   toggle-default-os status        show the default and what's running
+set -euo pipefail
+
+# Each OS's EFI system partition, by PARTUUID (`lsblk -o NAME,PARTUUID,PARTLABEL`)
+declare -A esp=(
+    [arch]=d49b7138-49ce-4c84-90a8-8518d181d132
+    [nixos]=49a7cfd2-d299-4ed3-a8d9-abb3fe4a78cc
+)
+declare -A label=([arch]=Arch [nixos]=NixOS)
+
+die() {
+    echo "$*" >&2
+    exit 1
+}
+
+as_root() {
+    if [[ -e /etc/NIXOS ]]; then
+        run0 "$@"
+    else
+        sudo "$@"
+    fi
+}
+
+command -v efibootmgr >/dev/null || die "efibootmgr isn't installed"
+listing=$(efibootmgr)
+IFS=, read -r -a order <<<"$(sed -n 's/^BootOrder: //p' <<<"$listing")"
+((${#order[@]})) || die "No BootOrder in efibootmgr's output"
+
+# Boot entries on an OS's ESP, in their BootOrder order
+entries_of() {
+    local n
+    for n in "${order[@]}"; do
+        if grep -qiE "^Boot${n}\*? .*GPT,${esp[$1]}," <<<"$listing"; then
+            echo "$n"
+        fi
+    done
+}
+
+# The OS whose ESP holds the first entry in BootOrder
+default_os() {
+    local n os
+    for n in "${order[@]}"; do
+        for os in "${!esp[@]}"; do
+            if grep -qiE "^Boot${n}\*? .*GPT,${esp[$os]}," <<<"$listing"; then
+                echo "$os"
+                return
+            fi
+        done
+    done
+}
+
+running=arch
+[[ -e /etc/NIXOS ]] && running=nixos
+current=$(default_os)
+
+case ${1:-toggle} in
+    status)
+        if [[ -n $current ]]; then
+            echo "Default: ${label[$current]}. Running: ${label[$running]}."
+        else
+            echo "Default: neither disk (first in BootOrder is something else). Running: ${label[$running]}."
+        fi
+        exit 0
+        ;;
+    toggle) [[ $current == arch ]] && target=nixos || target=arch ;;
+    arch | nixos) target=$1 ;;
+    *) die "usage: toggle-default-os [arch|nixos|status]" ;;
+esac
+
+if [[ $current == "$target" ]]; then
+    echo "${label[$target]} is already the default."
+    exit 0
+fi
+
+mapfile -t first < <(entries_of "$target")
+((${#first[@]})) || die "No boot entry for ${label[$target]}'s disk (ESP ${esp[$target]}); see efibootmgr"
+
+new=("${first[@]}")
+for n in "${order[@]}"; do
+    [[ " ${first[*]} " == *" $n "* ]] || new+=("$n")
+done
+
+as_root efibootmgr -q -o "$(IFS=,; echo "${new[*]}")"
+echo "Default boot set to ${label[$target]}."

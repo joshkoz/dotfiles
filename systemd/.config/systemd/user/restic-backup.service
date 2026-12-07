@@ -1,0 +1,10 @@
+[Unit]
+Description=Back up notes to the NAS with restic
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/home/%u/projects/dotfiles/scripts/restic-backup.sh
+Nice=10
+IOSchedulingClass=idle

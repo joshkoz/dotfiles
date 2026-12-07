@@ -1,114 +1,68 @@
-return {
-  -- {
-  --   "ibhagwan/fzf-lua",
-  --   event = "VeryLazy",
-  --   enabled = true,
-  --   config = function()
-  --     -- calling `setup` is optional for customization
-  --     local fzflua = require("fzf-lua")
-  --     local actions = require("fzf-lua.actions")
-  --     fzflua.setup({
-  --       fzf_colors = true,
-  --       fzf_opts = {
-  --         ["--no-scrollbar"] = true,
-  --         ["--cycle"] = true,
-  --         ["--history"] = vim.fn.stdpath("data") .. "/fzf-lua-history",
-  --       },
-  --       defaults = {
-  --         formatter = "path.dirname_first",
-  --       },
-  --       winopts = {
-  --         width = 0.8,
-  --         height = 0.8,
-  --         row = 0.5,
-  --         col = 0.5,
-  --         backdrop = 100,
-  --         border = "rounded",
-  --         preview = {
-  --           scrollchars = { "┃", "" },
-  --         },
-  --       },
-  --       files = {
-  --         cwd_prompt = false,
-  --         actions = {
-  --           ["alt-i"] = { actions.toggle_ignore },
-  --           ["alt-h"] = { actions.toggle_hidden },
-  --           ["ctrl-q"] = {
-  --             fn = actions.file_edit_or_qf,
-  --             prefix = "select-all+",
-  --           },
-  --         },
-  --       },
-  --       grep = {
-  --         fzf_opts = {
-  --           ["--history"] = vim.fn.stdpath("data") .. "/fzf-lua-grep-history",
-  --         },
-  --         actions = {
-  --           ["alt-i"] = { actions.toggle_ignore },
-  --           ["alt-h"] = { actions.toggle_hidden },
-  --           ["ctrl-q"] = {
-  --             fn = actions.file_edit_or_qf,
-  --             prefix = "select-all+",
-  --           },
-  --         },
-  --       },
-  --       keymap = {
-  --         fzf = {
-  --           ["ctrl-q"] = "select-all+accept",
-  --         },
-  --       },
-  --       lsp = {
-  --         symbols = {
-  --           symbol_fmt = function(s)
-  --             return s:lower() .. "\t"
-  --           end,
-  --           child_prefix = false,
-  --         },
-  --         code_actions = {
-  --           previewer = false,
-  --           -- The previewer is nice, but it's too slow
-  --           -- previewer = vim.fn.executable("delta") == 1 and "codeaction_native" or nil,
-  --           preview_pager = "delta --hunk-header-style omit --file-style omit --file-decoration-style omit",
-  --           winopts = {
-  --             layout = "vertical",
-  --           },
-  --         },
-  --       },
-  --     })
-  --     fzflua.register_ui_select(function(fzf_opts, items)
-  --       return vim.tbl_deep_extend("force", fzf_opts, {
-  --         prompt = " ",
-  --         winopts = {
-  --           title = " " .. vim.trim((fzf_opts.prompt or "Select"):gsub("%s*:%s*$", "")) .. " ",
-  --           title_pos = "center",
-  --         },
-  --       }, fzf_opts.kind == "codeaction" and {
-  --         winopts = {
-  --           -- height is number of items minus 15 lines for the preview, with a max of 80% screen height
-  --           height = math.floor(math.min(vim.o.lines * 0.8 - 16, #items + 2) + 0.5) + 16,
-  --           width = 0.5,
-  --           preview = {
-  --             layout = "vertical",
-  --             vertical = "down:15,border-top",
-  --             -- hidden = "hidden",
-  --           },
-  --         },
-  --       } or {
-  --         winopts = {
-  --           width = 0.5,
-  --           -- height is number of items, with a max of 80% screen height
-  --           height = math.floor(math.min(vim.o.lines * 0.8, #items + 2) + 0.5),
-  --         },
-  --       })
-  --     end)
-  --     vim.keymap.set("n", "<c-p>", function()
-  --       fzflua.git_files({ cmd = "git ls-files --cached --others --exclude-standard", prompt = "> " })
-  --     end, { desc = "Fzf Git Files" })
-  --     vim.keymap.set("n", "<leader>f", fzflua.files, { desc = "Fzf Files" })
-  --     vim.keymap.set("n", "<leader>h", fzflua.helptags, { desc = "Fzf Help" })
-  --     vim.keymap.set("n", "<leader>/", fzflua.live_grep, { desc = "Fzf Live Grep" })
-  --     vim.keymap.set("n", "<leader>w", fzflua.diagnostics_document, { desc = "Fzf diagnostics document" })
-  --     vim.keymap.set("n", "<leader>j", fzflua.builtin, { desc = "Fzf Builtin" })
-  --   end,
-  -- },
-}
+local pick = require("mini.pick")
+
+local function format_path_item(item)
+  local path
+
+  if type(item) == "string" then
+    path = item
+  elseif type(item) == "table" and type(item.path) == "string" then
+    path = item.path
+  end
+
+  if path == nil then
+    return item
+  end
+
+  local name = vim.fn.fnamemodify(path, ":t")
+  local display = string.format("%s  %s", name, path)
+
+  if type(item) == "table" then
+    return vim.tbl_deep_extend("force", item, { text = display })
+  end
+
+  return { text = display, path = path }
+end
+
+local function show_filename_first(buf_id, items, query, opts)
+  local formatted = vim.tbl_map(format_path_item, items)
+  return pick.default_show(buf_id, formatted, query, opts)
+end
+
+pick.setup({
+  options = {
+    use_cache = true,
+  },
+  window = {
+    config = function()
+      local height = math.min(18, math.max(vim.o.lines - 2, 1))
+      local width = vim.o.columns
+      return {
+        anchor = "NW",
+        height = height,
+        width = width,
+        row = math.max(vim.o.lines - height, 0),
+        col = 0,
+        border = "solid",
+      }
+    end,
+  },
+  mappings = {
+    stop = "<Esc>",
+    sendtoqf = {
+      char = "<C-q>",
+      func = function()
+        local mappings = pick.get_picker_opts().mappings
+        vim.api.nvim_input(mappings.mark_all .. mappings.choose_marked)
+      end,
+    },
+  },
+})
+
+vim.keymap.set("n", "<c-p>", function()
+  pick.builtin.files({ tool = "git" }, { source = { show = show_filename_first } })
+end, { desc = "Find Git Files" })
+vim.keymap.set("n", "<leader>f", function()
+  pick.builtin.files({}, { source = { show = show_filename_first } })
+end, { desc = "Find Files" })
+vim.keymap.set("n", "<leader>h", pick.builtin.help, { desc = "Find Help" })
+vim.keymap.set("n", "<leader>/", pick.builtin.grep_live, { desc = "Find Live Grep" })

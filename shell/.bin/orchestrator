@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Opens the orchestrator: a herdr workspace on this machine whose Claude routes each request to a
+# fresh workspace and agent (see the orchestrate skill). Focuses it if it's already open.
+set -euo pipefail
+
+label=orchestrator
+cwd=${ORCHESTRATOR_CWD:-$HOME/work}
+
+ws=$(herdr workspace list | jq -r --arg label "$label" 'first(.result.workspaces[] | select(.label == $label) | .workspace_id) // empty')
+if [[ -n $ws ]]; then
+    herdr workspace focus "$ws" >/dev/null
+    if herdr agent get "$label" >/dev/null 2>&1; then
+        echo "Focused the open orchestrator workspace ($ws)."
+        exit 0
+    fi
+    # The workspace is open but Claude has exited: start it again in the workspace's first pane.
+    pane=$(herdr pane list --workspace "$ws" | jq -r '.result.panes[0].pane_id')
+    herdr agent start "$label" --kind claude --pane "$pane" --timeout 60000 -- -n "$label" "/orchestrate" >/dev/null
+    echo "Restarted the orchestrator in pane $pane."
+    exit 0
+fi
+
+created=$(herdr workspace create --cwd "$cwd" --label "$label" --focus)
+pane=$(jq -r '.result.root_pane.pane_id' <<<"$created")
+herdr agent start "$label" --kind claude --pane "$pane" --timeout 60000 -- -n "$label" "/orchestrate" >/dev/null
+echo "Orchestrator started in pane $pane."

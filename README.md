@@ -1,3 +1,5 @@
+This is my dotfiles repo. There are many like it, but this one is mine.
+
 # Prerequisites
 
 Ensure [GNU Stow](https://www.gnu.org/software/stow/) is installed.
@@ -12,5 +14,6 @@ Ensure [GNU Stow](https://www.gnu.org/software/stow/) is installed.
 
 # How it works
 
-The init script looks through all the directories in the root of this repo and runs stow on them with the target as $HOME.
+The init script looks through all the directories in the root of this repo and runs stow on them with the target as $HOME,
+except for the non-package directories listed in its `skip` array (`kbd/` keyboard layouts, `scripts/` run in place by systemd units).
 Stow will then symlink these files into the correct location. The paths within each directory are a mirror to the paths within $HOME.

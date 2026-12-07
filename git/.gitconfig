@@ -1,7 +1,7 @@
 [user]
 	email = josh@joshkoz.com
 	name = "Josh Koz"
-	signingkey = ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQDcY3B808jUEjX7YtYTKZ6CMvGBB3KYu7NBLQEpR/5o8h+t/3kxO70T1Rj05XSP0MDWq0D+mnvXTAOp7R8rDF0JqvVahA6kveK93lltKUE9ETbU3C3Y4GpfTwt1Ig0enG4HFHsOLsplt89sSttLhxopsYTvTQaxE2tZqUCxRDP/6V11CXuA2ObglIuw4S/3WfnWNI4zxTfPFS4xnzc/DTs57/w22JfSkF0cxCwT2LXvLd4y4qu1Sm92LQIxJknFv8jl2qEhH5ffXWmzWkrhia18BGuJUUvk6T5li8w1NODYnWoSVkww94PHjUk+obx7hB5jE+52+hudsiJCVnIYHOd1
+	signingkey = ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA7g+PRiOEkql1HTW4Rq16JgZsK5HsbkIjjvknTWSYhe
 [commit]
 	template = ~/.git-templates/git-commit-template
     verbose = true
@@ -9,7 +9,6 @@
 [gpg]
 	format = ssh
 [gpg "ssh"]
-	program = "/opt/1Password/op-ssh-sign"
 	allowedSignersFile = ~/.ssh/allowed_signers
 [init]
 	defaultBranch = master
@@ -27,7 +26,7 @@
     pruneTags = true
     all = true
 [alias]
-	lg = log --color --graph --pretty=format:'%Cred%h%Creset -%C(yellow)%d%Creset %s %Cgreen(%cr) %C(bold blue)<%an>%Creset' --abbrev-commit
+	lg = log --reverse --color -20 --pretty=format:'%Cred%h%Creset -%C(yellow)%d%Creset %s %Cgreen(%cr) %C(bold blue)<%an>%Creset' --abbrev-commit
 	bl = blame -w -C -C -C
 	fs = "!git switch $(git branch | fzf)" # Fuzzy Switch branches
     dt = "! args=$@; shift $#; nvim -c \"DiffviewOpen $args\""
@@ -51,9 +50,8 @@
     colorMoved = plain 
 	algorithm = histogram
     renames = true
-[maintenance]
-	repo = /home/joshua/work/core-api
-	repo = /home/joshua/projects/dotfiles
+[diff "sqldiff"]
+    command = gitsqldiff
 [rerere]
 	enabled = true
     autoupdate = true

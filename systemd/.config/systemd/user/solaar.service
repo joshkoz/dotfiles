@@ -1,0 +1,15 @@
+[Unit]
+Description=Solaar Logitech Manager
+# Ensures it only starts once the Hyprland session is live
+After=noctalia.service wayland-session.target
+BindsTo=wayland-session.target
+
+[Service]
+Type=simple
+# --window=hide ensures it starts in the tray without a popup
+ExecStart=/usr/bin/solaar --window=hide
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=wayland-session.target
