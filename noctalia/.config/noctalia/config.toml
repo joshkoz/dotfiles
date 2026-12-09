@@ -1,6 +1,9 @@
 # Noctalia v5 config. Replaces waybar + dunst + wofi (as the launcher).
 # Docs: https://docs.noctalia.dev/noctalia/configuration/
 # Settings changed in the GUI are saved to ~/.local/state/noctalia/settings.toml and win over this file.
+# That file is kept across boots and owns what I change often or keep private: theme/palette, wallpapers,
+# calendar accounts and the per-monitor lock-screen login box. Everything else lives here; if a GUI
+# tweak should stick, copy it here and delete it from settings.toml.
 
 [theme]
 source = "custom"
@@ -19,7 +22,7 @@ mode = "dark"
     #   at it (style = Fusion, custom_palette = true)
     [theme.templates]
     enable_builtin_templates = true
-    builtin_ids = [ "hyprland", "gtk3", "gtk4", "ghostty", "cava", "qt" ]
+    builtin_ids = [ "hyprland", "gtk3", "gtk4", "ghostty", "cava", "qt", "btop" ]
     enable_community_templates = false
 
 [shell]
@@ -28,6 +31,21 @@ clipboard_enabled = true                 # clipboard history panel on SUPER+V (r
 clipboard_history_max_entries = 20       # keep history short; it's also cleared on lock, at start and every 30 min (clipboard-clear.timer)
 polkit_agent = true                      # admin password prompts (replaces hyprpolkitagent)
 time_format = "{:%-I:%M %p}"             # 12-hour time across the shell UI (lock screen etc.)
+corner_radius_scale = 0.5                # half Noctalia's default rounding (hooks/hypr-rounding.sh matches Hyprland to it)
+button_borders = false                   # flat look: no outlines on buttons, cards, inputs or popups
+card_borders = false
+input_borders = false
+popup_borders = false
+show_close_buttons = false
+
+    [shell.panel]
+    control_center_placement = "floating"
+    control_center_position = "bottom_right"   # next to the bar's right-hand widgets
+    wallpaper_placement = "floating"
+    wallpaper_position = "center"
+
+    [shell.shadow]
+    direction = "down_left"
 
     # Screenshots (CTRL+SHIFT+S): select a region, then the annotator opens like Satty did.
     # In the annotator, Enter (or Ctrl+C) copies and Ctrl+S saves to ~/Pictures (each closes it).
@@ -65,9 +83,11 @@ time_format = "{:%-I:%M %p}"             # 12-hour time across the shell UI (loc
     auto_sync = false
 
     [shell.animation]
-    speed = 3.0                          # multiplier: 1.0 = default, higher = snappier panels/launcher
+    enabled = false                      # panels/launcher appear instantly
+    speed = 3.0                          # multiplier if re-enabled: 1.0 = default, higher = snappier
 
     [shell.launcher]
+    compact = true
     fetch_exchange_rates = false         # no currency lookups to third-party servers from the calculator
 
 # Wallpapers: one 7680x2160 image spans both 4K monitors (DP-1 left, DP-2 right).
@@ -128,7 +148,7 @@ transition = [ "fade" ]          # lock/unlock animation; [] = instant
 transition_duration = 600        # milliseconds (default 1500)
 blur_intensity = 0.8             # wallpaper blur behind the lock UI (default 0.5)
 fingerprint = false              # no fingerprint reader; unlock is password or YubiKey + PIN (PAM service `login`)
-# Login box: no media info/controls or reboot/shutdown buttons while locked. These per-monitor
+# Login box: shows media info/controls and reboot/shutdown buttons while locked. These per-monitor
 # settings live in ~/.local/state/noctalia/settings.toml (set with `noctalia msg config-set`).
 
 [idle.behavior.lock]
@@ -172,6 +192,25 @@ auto_locate = false
 [keybinds]
 copy = [ "Ctrl+c", "Return", "KP_Enter" ]
 
+[dock]
+active_monitor_only = true
+
+# Top-right corner locks the screen (after 0.5 s, so passing through doesn't trigger it)
+[hot_corners]
+enabled = true
+delay_ms = 500
+
+    [hot_corners.top_right]
+    action = "command"
+    command = "loginctl lock-session"
+
+[control_center.calendar]
+show_week_numbers = true
+
+# Logitech receiver's battery: no low-battery warnings
+[battery.device."/org/freedesktop/UPower/devices/battery_hidpp_battery_0"]
+warning_threshold = 0
+
 # Volume/brightness/etc. popups: bottom middle, just above the bar
 [osd]
 position = "bottom_center"
@@ -180,7 +219,9 @@ position = "bottom_center"
 # Notifications (replaces dunst; dunst was top-right too)
 # ---------------------------------------------------------------------------
 [notification]
-position = "top_right"
+position = "bottom_right"
+monitors = [ "DP-2" ]            # right-hand monitor only
+layer = "overlay"                # above fullscreen windows
 history_retention_hours = 24     # default 0 keeps history forever (Slack/email previews, sign-in codes)
 keep_dismissed_in_history = false
 
