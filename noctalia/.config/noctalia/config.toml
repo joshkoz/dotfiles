@@ -101,7 +101,9 @@ directory = "/home/joshua/Pictures/wallpapers"
     path = "/home/joshua/Pictures/wallpapers/forest-wide.jpg"
 
 [hooks]
-started = [ "~/.config/noctalia/hooks/hypr-rounding.sh", "noctalia msg clipboard-clear" ]
+started = [ "~/.config/noctalia/hooks/hypr-rounding.sh", "noctalia msg clipboard-clear", "~/.config/noctalia/hooks/rgb-theme.sh" ]
+# PC lighting (OpenRGB) follows the theme's primary colour
+colors_changed = [ "~/.config/noctalia/hooks/rgb-theme.sh" ]
 # Lock 1Password and wipe clipboard history (copied passwords shouldn't outlive the session)
 session_locked = [ "pidof 1password >/dev/null && 1password --lock || true", "noctalia msg clipboard-clear" ]
 
