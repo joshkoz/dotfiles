@@ -131,10 +131,10 @@ order = [ "default" ]
     end = [
         "privacy",               # mic / camera / screen-capture indicator (only shows while in use)
         "tray",
-        "notifications",
+        "volume",
         "network",
         "bluetooth",
-        "volume",
+        "notifications",         # next to the clock
         "clock-gap",
         "clock",
         "clock-gap",
