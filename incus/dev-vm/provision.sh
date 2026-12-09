@@ -88,7 +88,9 @@ if ! run_as_user 'command -v claude >/dev/null || [[ -x ~/.local/bin/claude ]]';
 fi
 
 echo "==> Rust stable toolchain (rustup from pacman; toolchains live in ~/.rustup, per user)"
-run_as_user 'rustup toolchain list | grep -q stable || rustup default stable'
+run_as_user 'rustup toolchain list | grep -q stable || rustup default stable; rustup component add rust-analyzer; ln -sfn /usr/bin/rustup ~/.local/bin/rust-analyzer'
+# rust-analyzer for rustaceanvim (Neovim). Arch's rustup ships no proxy for it in /usr/bin; rustup
+# acts as one when called by that name.
 
 echo "==> Roslyn language server for Neovim (dotnet global tool, same script as the host)"
 run_as_user '[[ -x ~/.dotnet/tools/roslyn-language-server ]] || ~/.bin/update-roslyn-lsp.sh'
