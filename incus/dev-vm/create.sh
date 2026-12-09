@@ -59,6 +59,24 @@ ssh-keygen -F github.com -f ~/.ssh/known_hosts | grep -v '^#' |
 echo "==> provisioning"
 incus exec "$name" -- bash /mnt/dotfiles/incus/dev-vm/provision.sh
 
+echo "==> port-forward key (dev-vm-ports.service): forwards only, from the host only, no 1Password"
+# Its own key so the login-time tunnel never asks 1Password (locked at boot). Ports come from the
+# service file (private work repo), so the two lists can't drift apart.
+ports_unit="$HOME/work/scripts/dev-vm/dev-vm-ports.service"
+if [[ -f $ports_unit ]]; then
+	[[ -f ~/.ssh/dev-vm-ports ]] ||
+		ssh-keygen -q -t ed25519 -N "" -C "dev-vm-ports (port forwards only)" -f ~/.ssh/dev-vm-ports
+	host_ip="$(incus network get incusbr0 ipv4.address 2>/dev/null | cut -d/ -f1)"
+	opts="from=\"${host_ip:-10.77.0.1}\",restrict,port-forwarding,command=\"/usr/bin/false\""
+	for p in $(grep -oE -- '-L [0-9]+:localhost:[0-9]+' "$ports_unit" | awk -F: '{print $3}'); do
+		opts+=",permitopen=\"localhost:$p\""
+	done
+	echo "$opts $(cut -d' ' -f1,2 ~/.ssh/dev-vm-ports.pub) dev-vm-ports (port forwards only)" |
+		incus exec "$name" --user 1000 --group 1000 -- sh -c 'cat >>/home/joshua/.ssh/authorized_keys'
+else
+	echo "    (no $ports_unit: skipped)"
+fi
+
 echo "==> restarting (provisioning upgrades the kernel; podman needs modules for the running one)"
 incus restart "$name"
 until incus exec "$name" -- systemctl is-active --quiet sshd >/dev/null 2>&1; do sleep 2; done

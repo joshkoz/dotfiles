@@ -33,6 +33,10 @@ grep -q '^LANG=' /etc/environment 2>/dev/null || echo 'LANG=en_AU.UTF-8' >>/etc/
 
 echo "==> sshd (the cloud image has no openssh, so it's started here, not by cloud-init)"
 systemctl enable --now sshd
+# Only local (-L) forwards, for every key: nothing gets a listener in the VM tunnelled back to the host.
+printf '%s\n' '# Only local (-L) forwards: nothing gets a listener in the VM tunnelled back to the host.' \
+	'AllowTcpForwarding local' 'AllowStreamLocalForwarding no' >/etc/ssh/sshd_config.d/10-forwarding.conf
+sshd -t && systemctl reload sshd
 
 echo "==> podman: short image names (rabbitmq:4-management) resolve to Docker Hub only"
 printf '%s\n' '# Short image names (rabbitmq:4-management) mean Docker Hub, and only Docker Hub.' \

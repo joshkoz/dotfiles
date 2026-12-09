@@ -21,3 +21,7 @@ disabled = false
 
 [aws]
 disabled = true
+
+# The dev VM shows "⬢ [Incus]" otherwise; its hostname (🌐 dev) already says where I am.
+[container]
+disabled = true

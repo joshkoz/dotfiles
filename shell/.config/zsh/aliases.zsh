@@ -29,10 +29,9 @@ alias agent-local='ln -sfn ~/.1password/agent.sock ~/.ssh/agent.sock'
 
 # Dev VM (Incus), host only:
 if [[ $HOST != dev ]]; then
-	# Attach to (or start) the `main` tmux session in the VM. The SSH login forwards my 1Password agent
-	# (git push/sign from any pane) and forwards the dashboard (3000) and API (5118) to this machine's
-	# localhost, so the browser and Auth0 callbacks work while a `dev` session is open.
-	alias dev='ssh dev -o ExitOnForwardFailure=no -L 3000:localhost:3000 -L 5118:localhost:5118 -t tmux new-session -A -s main'
+	# A plain shell in the VM; tmux stays on the host. The login forwards my 1Password agent (git
+	# push/sign). The dashboard, API and stack ports are forwarded all the time by dev-vm-ports.service.
+	alias dev='ssh dev'
 
 	# Root in the VM (there's no sudo inside it): updates, packages, system config.
 	alias devroot='incus exec dev -- bash -l'
