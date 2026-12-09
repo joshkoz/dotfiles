@@ -73,6 +73,8 @@ hl.env("QT_QPA_PLATFORMTHEME", "qt6ct")
 hl.config({
   ecosystem = {
     enforce_permissions = true,
+    no_update_news = true,
+    no_donation_nag = true,
   },
 })
 
