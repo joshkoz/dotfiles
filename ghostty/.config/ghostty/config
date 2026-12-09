@@ -10,5 +10,9 @@ window-inherit-working-directory = false
 # Keybinds
 keybind = ctrl+shift+r=reload_config
 
-# Per-OS theme, font and sizing: ghostty-linux/ or ghostty-macos/ provides os.conf
+# Noctalia's ghostty template (Linux) looks for this exact line here; without it, it tries to
+# append one to this read-only file, fails, and never reloads Ghostty. macOS's os.conf overrides it.
+theme = noctalia
+
+# Per-OS font and sizing (and the macOS theme): ghostty-linux/ or ghostty-macos/ provides os.conf
 config-file = ?os.conf
