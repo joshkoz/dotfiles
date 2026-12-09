@@ -1,7 +1,7 @@
 #cloud-config
 # First boot of the dev VM: my user (uid 1000, same as the host so the read-only dotfiles mount
 # has the right owner), SSH key login only. Everything else is in provision.sh.
-# @SSH_PUBKEY@ is filled in by create.sh from git/.gitconfig (the 1Password "Josh's RSA Key").
+# @SSH_PUBKEY@ is filled in by create.sh from git/.gitconfig (the 1Password "SSH (Ed25519, 2026)" key).
 users:
   - name: joshua
     uid: "1000"

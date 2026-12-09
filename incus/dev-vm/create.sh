@@ -29,6 +29,8 @@ incus init "$image" "$name" --vm \
 	-c limits.memory=24GiB \
 	-c security.secureboot=false \
 	-c boot.autostart=true \
+	-c snapshots.schedule="0 12 * * *" \
+	-c snapshots.expiry=7d \
 	-c cloud-init.user-data="$userdata" \
 	-c raw.idmap="both 1000 1000" \
 	-d root,size=200GiB

@@ -15,7 +15,7 @@ pacman-key --init >/dev/null 2>&1 || true
 pacman -Syu --noconfirm --needed \
 	base-devel git openssh sudo zsh zsh-syntax-highlighting zsh-autosuggestions stow \
 	neovim tmux ripgrep fd fzf zoxide starship git-delta jq unzip wget less man-db \
-	python uv dotnet-sdk aspnet-runtime aspnet-targeting-pack nodejs pnpm \
+	python uv rustup dotnet-sdk aspnet-runtime aspnet-targeting-pack nodejs pnpm \
 	podman passt fuse-overlayfs docker-compose podman-compose \
 	github-cli opencode terraform \
 	ghostty-terminfo \
@@ -86,6 +86,9 @@ echo "==> Claude Code (native installer, same as the host)"
 if ! run_as_user 'command -v claude >/dev/null || [[ -x ~/.local/bin/claude ]]'; then
 	run_as_user 'curl -fsSL https://claude.ai/install.sh | bash'
 fi
+
+echo "==> Rust stable toolchain (rustup from pacman; toolchains live in ~/.rustup, per user)"
+run_as_user 'rustup toolchain list | grep -q stable || rustup default stable'
 
 echo "==> Roslyn language server for Neovim (dotnet global tool, same script as the host)"
 run_as_user '[[ -x ~/.dotnet/tools/roslyn-language-server ]] || ~/.bin/update-roslyn-lsp.sh'

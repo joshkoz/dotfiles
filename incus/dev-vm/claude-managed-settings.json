@@ -27,6 +27,10 @@
         "*.nuget.org",
         "registry.npmjs.org",
         "*.npmjs.org",
+        "crates.io",
+        "index.crates.io",
+        "static.crates.io",
+        "static.rust-lang.org",
         "cdn.playwright.dev",
         "playwright.download.prss.microsoft.com"
       ]
