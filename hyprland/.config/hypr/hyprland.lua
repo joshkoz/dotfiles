@@ -178,6 +178,7 @@ hl.config({
   misc = {
     force_default_wallpaper = 0,
     disable_hyprland_logo = true,
+    disable_splash_rendering = true, -- no random quote on the bare background while Noctalia's wallpaper loads
     on_focus_under_fullscreen = 2,
     focus_on_activate = true,
     mouse_move_enables_dpms = true,
