@@ -33,7 +33,7 @@ incus init "$image" "$name" --vm \
 	-c snapshots.expiry=7d \
 	-c cloud-init.user-data="$userdata" \
 	-c raw.idmap="both 1000 1000" \
-	-d root,size=200GiB
+	-d root,size=500GiB # headroom: btrfs quota also counts snapshot CoW, not just guest usage
 incus config device override "$name" eth0 ipv4.address="$ip"
 incus config device add "$name" dotfiles disk source="$dotfiles" path=/mnt/dotfiles readonly=true >/dev/null
 # The whole of ~/work, read-write at the same path: one shared brain for host and VM agents.
