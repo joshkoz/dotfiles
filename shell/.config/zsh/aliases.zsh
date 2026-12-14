@@ -1,8 +1,9 @@
 alias k=kubectl
 alias vim=nvim
-alias open='xdg-open'
 
 bindkey -s '^f' "^utmux-sessionizer^M"
+
+open() { xdg-open "${1:A}" }
 
 function y() {
 	local tmp="$(mktemp -t "yazi-cwd.XXXXXX")" cwd
