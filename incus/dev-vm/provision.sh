@@ -91,6 +91,14 @@ if ! run_as_user 'command -v claude >/dev/null || [[ -x ~/.local/bin/claude ]]';
 	run_as_user 'curl -fsSL https://claude.ai/install.sh | bash'
 fi
 
+echo "==> Atlassian CLI (acli, Atlassian's static binary; not in pacman)"
+if [[ ! -x /usr/local/bin/acli ]]; then
+	tmp=$(mktemp -d)
+	curl -fsSL -o "$tmp/acli" "https://acli.atlassian.com/linux/latest/acli_linux_amd64/acli"
+	install -o root -g root -m 0755 "$tmp/acli" /usr/local/bin/acli
+	rm -rf "$tmp"
+fi
+
 echo "==> Rust stable toolchain (rustup from pacman; toolchains live in ~/.rustup, per user)"
 run_as_user 'rustup toolchain list | grep -q stable || rustup default stable; rustup component add rust-analyzer; ln -sfn /usr/bin/rustup ~/.local/bin/rust-analyzer'
 # rust-analyzer for rustaceanvim (Neovim). Arch's rustup ships no proxy for it in /usr/bin; rustup
