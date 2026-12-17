@@ -3,11 +3,12 @@
 # saved herdr machine: one agent pane, started in a folder and told to read a brief file. The
 # brief must live on a path both machines see (the work root is mounted at the same path on each).
 #
-#   agent-handover <name> <brief-file> [--machine <label>] [--cwd <dir>]
+#   agent-handover <name> <brief-file> [--machine <label>] [--cwd <dir>] [--model <model>]
 #
 # <name> labels the workspace and names the agent: [a-z][a-z0-9_-], at most 32 characters.
 # --machine local means this machine's own herdr. Defaults: --machine dev, --cwd $HOME/work (the same absolute path on both machines; herdr
 # doesn't expand ~ in a remote workspace's folder).
+# --model starts Claude on that model instead of its default.
 set -euo pipefail
 
 die() {
@@ -18,8 +19,9 @@ die() {
 machine=dev
 cwd=$HOME/work
 shared=${HANDOVER_SHARED_ROOT:-$HOME/work}
+model=
 
-[[ $# -ge 2 ]] || die "usage: agent-handover <name> <brief-file> [--machine <label>] [--cwd <dir>]"
+[[ $# -ge 2 ]] || die "usage: agent-handover <name> <brief-file> [--machine <label>] [--cwd <dir>] [--model <model>]"
 name=$1
 brief=$2
 shift 2
@@ -27,6 +29,7 @@ while (($#)); do
     case $1 in
         --machine) machine=${2:?--machine needs a label}; shift 2 ;;
         --cwd) cwd=${2:?--cwd needs a folder}; shift 2 ;;
+        --model) model=${2:?--model needs a model}; shift 2 ;;
         *) die "Unknown option: $1" ;;
     esac
 done
@@ -51,7 +54,10 @@ fi
 created=$(h workspace create --cwd "$cwd" --label "$name" --no-focus)
 pane=$(jq -r '.result.root_pane.pane_id' <<<"$created")
 
-if ! h agent start "$name" --kind claude --pane "$pane" --timeout 60000 -- -n "$name" >/dev/null; then
+claude_args=(-n "$name")
+[[ -n $model ]] && claude_args+=(--model "$model")
+
+if ! h agent start "$name" --kind claude --pane "$pane" --timeout 60000 -- "${claude_args[@]}" >/dev/null; then
     die "Claude didn't come up ready in '$name' on $machine (pane $pane). Open that workspace, deal with whatever it shows, then ask it to read $brief."
 fi
 
