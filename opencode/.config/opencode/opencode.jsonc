@@ -1,4 +1,13 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "model": "claude-agent/opus"
+  "model": "claude-agent/opus",
+  "mcp": {
+    "servers": {
+      // OAuth sign-in via /mcps; credentials live outside this file
+      "pocketsmith-readonly": {
+        "type": "remote",
+        "url": "https://mcp-readonly.pocketsmith.com/mcp"
+      }
+    }
+  }
 }
