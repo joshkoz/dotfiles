@@ -4,7 +4,8 @@
 #
 # - Arch cloud image, 12 vCPU / 24 GiB / 200 GiB, fixed IP on incusbr0 (ssh alias `dev`)
 # - dotfiles mounted read-only at /mnt/dotfiles, ~/work at the same path (read-only apart from
-#   docs/, memory/ and scratch/: work-mounts.sh); nothing else from the host
+#   docs/, memory/ and scratch/: work-mounts.sh), the host's git mirrors read-only at /mnt/git;
+#   nothing else from the host
 # - commits signed with the VM's own signing-only key (signing-key.sh); pushing still goes
 #   through the host's 1Password agent, forwarded on `ssh dev` (ForwardAgent)
 set -euo pipefail
@@ -44,6 +45,10 @@ incus config device add "$name" dotfiles disk source="$dotfiles" path=/mnt/dotfi
 # so reads work and every create fails with "Input/output error". The project allows mapping only
 # uid/gid 1000. Files the VM creates get host gid 1000 (the joshua group); harmless.
 "$here/work-mounts.sh" "$name"
+# The host's git mirrors, read-only: the VM fetches from them and holds no GitHub credential
+# (work repo scripts/factory-github; git-remotes.sh points cloned repos at them).
+mkdir -p "$HOME/.local/share/dev-vm-git"
+incus config device add "$name" git disk source="$HOME/.local/share/dev-vm-git" path=/mnt/git readonly=true >/dev/null
 
 echo "==> starting"
 incus start "$name"
