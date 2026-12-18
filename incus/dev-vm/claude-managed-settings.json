@@ -10,12 +10,21 @@
       "dotnet test *"
     ],
     "filesystem": {
-      "allowWrite": ["~/work/scratch", "~/work/reports"]
+      "allowWrite": [
+        "~/work/scratch",
+        "~/work/reports"
+      ]
     },
     "credentials": {
       "files": [
-        { "path": "~/.ssh", "mode": "deny" },
-        { "path": "~/.local/state/gcp-token", "mode": "deny" }
+        {
+          "path": "~/.ssh",
+          "mode": "deny"
+        },
+        {
+          "path": "~/.local/state/gcp-token",
+          "mode": "deny"
+        }
       ]
     },
     "network": {
@@ -35,5 +44,39 @@
         "playwright.download.prss.microsoft.com"
       ]
     }
+  },
+  "allowManagedMcpServersOnly": true,
+  "allowedMcpServers": [
+    {
+      "serverUrl": "https://mcp.atlassian.com/v2/mcp"
+    },
+    {
+      "serverUrl": "https://mcp.sentry.dev/mcp"
+    },
+    {
+      "serverCommand": [
+        "dotnet",
+        "dnx",
+        "Microsoft.AITools.BinlogMcp",
+        "--yes",
+        "--prerelease"
+      ]
+    }
+  ],
+  "permissions": {
+    "deny": [
+      "mcp__claude_ai_Atlassian_MCP__executeDestructive",
+      "mcp__claude_ai_Atlassian_MCP__createConfluenceContent",
+      "mcp__claude_ai_Atlassian_MCP__updateConfluenceContent",
+      "mcp__claude_ai_Sentry__create_*",
+      "mcp__claude_ai_Sentry__update_*",
+      "mcp__claude_ai_Sentry__delete_*",
+      "mcp__claude_ai_Sentry__add_*",
+      "mcp__claude_ai_Sentry__remove_*",
+      "mcp__claude_ai_Sentry__link_issue",
+      "mcp__claude_ai_Sentry__unlink_issue",
+      "mcp__claude_ai_Sentry__onboarding_status_update",
+      "mcp__claude_ai_Sentry__submit_feedback_to_sentry_team"
+    ]
   }
 }
