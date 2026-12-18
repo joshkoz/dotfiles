@@ -66,6 +66,7 @@
   "permissions": {
     "deny": [
       "mcp__claude_ai_Atlassian_MCP__executeDestructive",
+      "mcp__claude_ai_Atlassian_MCP__executeWrite",
       "mcp__claude_ai_Atlassian_MCP__createConfluenceContent",
       "mcp__claude_ai_Atlassian_MCP__updateConfluenceContent",
       "mcp__claude_ai_Sentry__create_*",
