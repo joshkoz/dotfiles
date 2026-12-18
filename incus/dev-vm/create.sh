@@ -6,8 +6,8 @@
 # - dotfiles mounted read-only at /mnt/dotfiles, ~/work at the same path (read-only apart from
 #   docs/, memory/ and scratch/: work-mounts.sh), the host's git mirrors read-only at /mnt/git;
 #   nothing else from the host
-# - commits signed with the VM's own signing-only key (signing-key.sh); pushing still goes
-#   through the host's 1Password agent, forwarded on `ssh dev` (ForwardAgent)
+# - commits signed with the VM's own signing-only key (signing-key.sh); no GitHub credential and no
+#   agent forwarding: fetches come from the host's mirrors, pushes go through the host
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -93,10 +93,13 @@ ssh-keygen -R "$name" >/dev/null 2>&1 || true
 hostkey="$(incus exec "$name" -- cat /etc/ssh/ssh_host_ed25519_key.pub | awk '{print $1, $2}')"
 echo "$name,$ip $hostkey" >>~/.ssh/known_hosts
 
+echo "==> repos fetch from the host's mirrors, and push through the host"
+"$here/git-remotes.sh" "$name" --no-push
+
 echo "==> commit-signing key"
 "$here/signing-key.sh" "$name" || echo "    not finished: fix the above, then run $here/signing-key.sh $name"
 
 echo "==> snapshot 'clean'"
 incus snapshot create "$name" clean
 
-echo "Done. Connect with: ssh $name (if it has a Host entry in ~/.ssh/config) or ssh -A joshua@$ip"
+echo "Done. Connect with: ssh $name (if it has a Host entry in ~/.ssh/config) or ssh joshua@$ip"
