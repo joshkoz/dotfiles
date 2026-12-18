@@ -70,3 +70,7 @@
 [include]
 	# Per-OS settings: git-macos/ provides this file; it does not exist on Linux
 	path = ~/.config/git/os.gitconfig
+[include]
+	# Per-machine settings, not in dotfiles (missing is fine). The dev VM's sets its own signing key
+	# (incus/dev-vm/signing-key.sh).
+	path = ~/.config/git/machine.gitconfig
