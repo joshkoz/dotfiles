@@ -12,10 +12,17 @@ run_as_user() { (cd "$home" && sudo -u "$user" -H bash -lc "cd ~ && $1"); }   # 
 
 echo "==> packages"
 pacman-key --init >/dev/null 2>&1 || true
+# .NET stays on 10 (the work repos target net10.0, global.json pins SDK 10.0.x). Arch's unversioned
+# dotnet-* packages moved to 11 on 2026-12, so use the -10.0 ones. One-time swap: drop the unversioned
+# packages first (-dd: marksman needs dotnet-runtime-10.0, which the -10.0 packages below bring back).
+dotnet_unversioned=(dotnet-sdk aspnet-runtime aspnet-targeting-pack dotnet-runtime dotnet-targeting-pack)
+if pacman -Q "${dotnet_unversioned[@]}" 2>/dev/null | grep -q .; then
+	pacman -Rdd --noconfirm $(pacman -Qq "${dotnet_unversioned[@]}" 2>/dev/null)
+fi
 pacman -Syu --noconfirm --needed \
 	base-devel git openssh sudo zsh zsh-syntax-highlighting zsh-autosuggestions stow \
 	neovim tmux ripgrep fd fzf zoxide starship git-delta jq unzip wget less man-db \
-	python uv rustup dotnet-sdk aspnet-runtime aspnet-targeting-pack nodejs pnpm \
+	python uv rustup dotnet-sdk-10.0 aspnet-runtime-10.0 aspnet-targeting-pack-10.0 nodejs pnpm \
 	podman passt fuse-overlayfs docker-compose podman-compose \
 	github-cli opencode terraform \
 	ghostty-terminfo \
