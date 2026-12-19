@@ -56,6 +56,14 @@ locale-gen >/dev/null
 echo 'LANG=en_AU.UTF-8' >/etc/locale.conf
 grep -q '^LANG=' /etc/environment 2>/dev/null || echo 'LANG=en_AU.UTF-8' >>/etc/environment
 
+echo "==> Microphone from the host, for Claude Code's /voice: ALSA's default device goes to the host's"
+echo "    PipeWire over the bridge. Only works while \`systemctl --user start dev-mic\` runs on the host"
+echo "    (nixos-config modules/dev-mic.nix); otherwise the connection is refused and there's no mic."
+pacman -S --noconfirm --needed alsa-utils alsa-plugins libpulse   # arecord, ALSA's pulse plugin, libpulse
+install -d -m 755 /etc/pulse/client.conf.d
+printf '%s\n' 'default-server = tcp:10.77.0.1:4713' 'autospawn = no' >/etc/pulse/client.conf.d/50-host.conf
+printf '%s\n' 'pcm.!default { type pulse }' 'ctl.!default { type pulse }' >/etc/asound.conf
+
 echo "==> sshd (the cloud image has no openssh, so it's started here, not by cloud-init)"
 systemctl enable --now sshd
 # Only local (-L) forwards, for every key: nothing gets a listener in the VM tunnelled back to the host.

@@ -121,5 +121,9 @@
     }
   },
   "tui": "fullscreen",
-  "editorMode": "vim"
+  "editorMode": "vim",
+  "voice": {
+    "enabled": true,
+    "mode": "tap"
+  }
 }
