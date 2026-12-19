@@ -158,11 +158,15 @@ action = "lock"
 timeout = 300                    # 5 minutes, same as the old hypridle setup
 enabled = true
 
-# Screen-off stays disabled: DPMS off crashes Hyprland intermittently on NVIDIA (dies in the
-# DRM connector probe aquamarine runs after outputs are disabled; started Nov 2026, possibly
-# kernel 7.2.14). Re-enable once fixed upstream.
+# Screen-off was disabled Nov 2026 to Dec 2026: DPMS off crashed Hyprland now and then on NVIDIA
+# (it died in the DRM connector probe aquamarine runs after outputs are disabled; suspected
+# kernel 7.2.14 on Arch). Re-enabled 2026-12-19 on NixOS (kernel 6.18 LTS, Hyprland 0.57.2,
+# nvidia-open 620.73.04) as a trial. If Hyprland dies while idle, check `coredumpctl list` and
+# set enabled = false again.
 [idle.behavior.screen-off]
-enabled = false
+action = "screen_off"            # monitors off on idle, back on at the first input
+timeout = 600                    # 10 minutes: 5 minutes after the idle lock
+enabled = true
 
 [widget.media]
 hide_when_no_media = true        # nothing at all when no player is running
