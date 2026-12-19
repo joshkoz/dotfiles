@@ -31,6 +31,24 @@ pacman -Syu --noconfirm --needed \
 	nss atk at-spi2-core libcups libdrm libxkbcommon libxcomposite libxdamage libxrandr libxfixes \
 	mesa pango cairo alsa-lib libxshmfence gtk3   # Playwright's Chromium (Arch isn't a supported distro: no --with-deps)
 
+echo "==> Rex (Superlogical's pacman repo; updates come with pacman -Syu)"
+# What their install.sh does for Arch, with the signing key pinned instead of trusting whatever
+# rex.asc the URL serves. The repo has no keyring package (only `rex`), so on a key rotation installs fail
+# with a signature error: check the new key's fingerprint against Superlogical's docs and update it here.
+# https://www.superlogical.com/rex/docs/linux/installation
+rex_key_fpr=E28636AC71905C6DDE40C1EDFAA6B80F641307A7   # Superlogical Package Signing
+if ! pacman-key --list-keys "$rex_key_fpr" >/dev/null 2>&1; then
+	tmp=$(mktemp -d)
+	curl -fsSL -o "$tmp/rex.asc" https://pkgs.superlogical.com/rex/keys/rex.asc
+	pacman-key --add "$tmp/rex.asc"
+	rm -rf "$tmp"
+fi
+pacman-key --lsign-key "$rex_key_fpr" >/dev/null   # fails if the downloaded file didn't hold this key
+printf '%s\n' '[rex]' 'SigLevel = Required DatabaseRequired' \
+	'Server = https://pkgs.superlogical.com/rex/arch/stable/$arch' >/etc/pacman.d/rex.conf
+grep -qxF 'Include = /etc/pacman.d/rex.conf' /etc/pacman.conf || echo 'Include = /etc/pacman.d/rex.conf' >>/etc/pacman.conf
+pacman -Syu --noconfirm --needed rex   # also ships /etc/ssh/ssh_config.d/50-rex.conf (TERM fallback)
+
 echo "==> locale en_AU.UTF-8 (same as the host). /etc/environment too: 'ssh dev -t tmux ...' isn't a"
 echo "    login shell, so locale.conf alone leaves LANG empty and tmux turns emoji/icons into '_'"
 grep -q '^en_AU.UTF-8 UTF-8' /etc/locale.gen || echo 'en_AU.UTF-8 UTF-8' >>/etc/locale.gen   # the cloud image's list doesn't include it
@@ -92,6 +110,10 @@ UNIT
 	ln -sfn ../gce-metadata-shim.service ~/.config/systemd/user/default.target.wants/gce-metadata-shim.service
 "
 systemctl restart "user@$(id -u "$user").service" || true
+
+echo "==> Rex personal server (systemd user service; linger keeps it, and its sessions, running between ssh logins)"
+# The host connects with `rex -S ssh://dev`. sudo gives no user-bus environment, so point at it.
+run_as_user "XDG_RUNTIME_DIR=/run/user/\$(id -u) rex server install"
 
 echo "==> Claude Code (native installer, same as the host)"
 if ! run_as_user 'command -v claude >/dev/null || [[ -x ~/.local/bin/claude ]]'; then
